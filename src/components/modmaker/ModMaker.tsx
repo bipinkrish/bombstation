@@ -27,7 +27,7 @@ export function ModMaker({ modsPath, openRequest, showToast }: ModMakerProps) {
   const [cursor, setCursor] = useState<CursorPosition>(START_CURSOR);
   const [problemsOpen, setProblemsOpen] = useState(false);
 
-  const hasMods = (maker.files?.length ?? 0) > 0 || maker.buffers.length > 0;
+  const hasMods = (maker.files?.length ?? 0) > 0 || maker.catalog.length > 0 || maker.buffers.length > 0;
   const diagnostics = useMemo(() => (report ? toDiagnostics(report) : null), [report]);
 
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -42,6 +42,9 @@ export function ModMaker({ modsPath, openRequest, showToast }: ModMakerProps) {
       {hasMods && (
         <ModList
           files={maker.files}
+          catalog={maker.catalog}
+          installing={maker.installing}
+          onInstall={(name) => void maker.installFromCatalog(name)}
           buffers={maker.buffers}
           activeUid={active?.uid ?? null}
           onNew={maker.showChooser}

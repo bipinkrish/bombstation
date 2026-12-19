@@ -1,10 +1,13 @@
-import { FileCode, Plus, X } from 'lucide-react';
+import { Download, FileCode, Loader2, Plus, X } from 'lucide-react';
 import type { StudioFile } from '../../services/api';
 import type { ModBuffer } from './types';
 import { isBufferDirty } from './utils';
 
 interface ModListProps {
   files: StudioFile[] | null;
+  catalog: string[];
+  installing: string | null;
+  onInstall: (filename: string) => void;
   buffers: ModBuffer[];
   activeUid: number | null;
   onNew: () => void;
@@ -15,6 +18,9 @@ interface ModListProps {
 
 export function ModList({
   files,
+  catalog,
+  installing,
+  onInstall,
   buffers,
   activeUid,
   onNew,
@@ -80,6 +86,21 @@ export function ModList({
           );
         })}
 
+        {catalog
+          .filter((name) => !files?.some((f) => f.name === name))
+          .map((name) => (
+            <div key={name} className="mm-list-item available">
+              <button
+                className="mm-list-item-main"
+                onClick={() => onInstall(name)}
+                disabled={installing !== null}
+                title="Install and edit"
+              >
+                {installing === name ? <Loader2 size={14} className="mm-spin" /> : <Download size={14} />}
+                <span className="mm-list-item-name">{name}</span>
+              </button>
+            </div>
+          ))}
       </div>
     </aside>
   );

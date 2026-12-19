@@ -34,6 +34,8 @@ function baseName(path: string): string {
 export function useModMaker({ modsPath, openRequest, notify }: Options) {
   const [files, setFiles] = useState<StudioFile[] | null>(null);
   const [directory, setDirectory] = useState(modsPath);
+  const [catalog, setCatalog] = useState<string[]>([]);
+  const [installing, setInstalling] = useState<string | null>(null);
   const [templates, setTemplates] = useState<StudioTemplate[]>([]);
   const [buffers, setBuffers] = useState<ModBuffer[]>([]);
   const [activeUid, setActiveUid] = useState<number | null>(null);
@@ -50,14 +52,22 @@ export function useModMaker({ modsPath, openRequest, notify }: Options) {
     [buffers, activeUid],
   );
 
-  const refreshFiles = useCallback(async () => {
+  const refreshFiles = useCallback(async (): Promise<StudioFile[]> => {
     try {
       const res = await api.getStudioFiles(modsPath || undefined);
       setFiles(res.files);
       setDirectory(res.directory);
+      try {
+        const plugins = await api.getPlugins(res.directory);
+        setCatalog(plugins.plugins.filter((p) => !p.is_installed).map((p) => p.filename));
+      } catch {
+        setCatalog([]);
+      }
+      return res.files;
     } catch (err) {
       setFiles((prev) => prev ?? []);
       notifyRef.current(errorMessage(err));
+      return [];
     }
   }, [modsPath]);
 
@@ -114,6 +124,24 @@ export function useModMaker({ modsPath, openRequest, notify }: Options) {
       }
     },
     [buffers, directory],
+  );
+
+  const installFromCatalog = useCallback(
+    async (filename: string) => {
+      setInstalling(filename);
+      try {
+        const res = await api.installPlugin(filename, directory);
+        if (res.success === false) throw new Error(res.error);
+        const list = await refreshFiles();
+        const file = list.find((f) => f.name === filename);
+        if (file) await openFile(file);
+      } catch (err) {
+        notifyRef.current(errorMessage(err));
+      } finally {
+        setInstalling(null);
+      }
+    },
+    [directory, refreshFiles, openFile],
   );
 
   const createDraft = useCallback(
@@ -223,6 +251,9 @@ export function useModMaker({ modsPath, openRequest, notify }: Options) {
 
   return {
     files,
+    catalog,
+    installing,
+    installFromCatalog,
     templates,
     buffers,
     active,

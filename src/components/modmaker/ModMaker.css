@@ -78,6 +78,10 @@
 
 .mm-list-item-main svg { flex-shrink: 0; opacity: 0.8; }
 
+.mm-list-item.available .mm-list-item-main { color: var(--text-muted); }
+.mm-list-item.available:hover .mm-list-item-main { color: var(--text-primary); }
+.mm-list-item-main:disabled { cursor: default; }
+
 .mm-list-item-name {
   flex: 1;
   min-width: 0;
