@@ -281,7 +281,7 @@
 .lm-turn { align-self: flex-start; }
 
 .lm-dock { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; min-width: 0; }
-.lm-modes { align-self: flex-start; }
+.lm-modes { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
 .lm-modes .segmented-tab { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 
 .lm-assets {
@@ -338,3 +338,5 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.lm-menu-divider { height: 1px; margin: 4px 8px; background: var(--border-subtle); }

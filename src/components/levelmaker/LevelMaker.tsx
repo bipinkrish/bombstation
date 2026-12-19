@@ -53,6 +53,9 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
     showToast('Game ready');
   });
   const { level, problems } = maker;
+  const realMaps = (game.status?.maps ?? []).filter(
+    (m) => m.start && game.pieces?.some((p) => p.id.startsWith(`${m.id}:`)),
+  );
   const [thumbnails, setThumbnails] = useState<ThumbnailMap>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const [gameOpen, setGameOpen] = useState(false);
@@ -212,6 +215,22 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
                       }}
                     >
                       {label}
+                    </button>
+                  ))}
+                  {realMaps.length > 0 && <div className="lm-menu-divider" />}
+                  {realMaps.map((m) => (
+                    <button
+                      key={m.id}
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        api
+                          .getGameStart(game.dir, m.id)
+                          .then(maker.loadLevel)
+                          .catch((err) => showToast(err instanceof Error ? err.message : String(err)));
+                      }}
+                    >
+                      {m.label}
                     </button>
                   ))}
                 </div>

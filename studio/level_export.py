@@ -6,10 +6,10 @@ A design is JSON:
     {
       "name": "My Level",
       "theme": "day" | "sunset" | "night",
-      "mode": "ffa" | "ctf" | "koth",
+      "mode": "ffa" | "ctf" | "koth" | "hockey" | "football",
       "blocks": [{"kind": "box" | "ramp" | "piece", "x", "y", "z", "w", "h", "d",
                   "mat": 0-4, "dir": "+x" | "-x" | "+z" | "-z", "piece": "<map>:<n>"}],
-      "markers": [{"kind": "spawn" | "flag" | "powerup" | "tnt",
+      "markers": [{"kind": "spawn" | "flag" | "powerup" | "tnt" | "goal", "w", "h", "d" (goal only),
                    "x", "y", "z", "team": "blue" | "red" | "center"}]
     }
 
@@ -84,7 +84,8 @@ THEMES: dict[str, dict[str, Vec3]] = {
 }
 
 # How far above the clicked surface each marker kind sits in the engine's data.
-MARKER_LIFT = {"spawn": 0.4, "flag": 0.4, "powerup": 1.0, "tnt": 0.4}
+MARKER_LIFT = {"spawn": 0.4, "flag": 0.4, "powerup": 1.0, "tnt": 0.4, "goal": 0.0}
+GOAL_SIZE = (3.0, 2.5, 6.0)
 
 
 class LevelError(ValueError):
@@ -163,12 +164,20 @@ def _clean(level: dict[str, Any]) -> dict[str, Any]:
                 "x": _number(m.get("x"), f"Marker {i} x", -MAX_COORD, MAX_COORD),
                 "y": _number(m.get("y"), f"Marker {i} y", -MAX_COORD, MAX_COORD),
                 "z": _number(m.get("z"), f"Marker {i} z", -MAX_COORD, MAX_COORD),
+                **(
+                    {
+                        axis: _number(m.get(axis, default), f"Goal {i} size", 0.5, 60.0)
+                        for axis, default in zip(("w", "h", "d"), GOAL_SIZE)
+                    }
+                    if kind == "goal"
+                    else {}
+                ),
             }
         )
 
     flag_teams = {m["team"] for m in markers if m["kind"] == "flag"}
     mode = level.get("mode")
-    if mode not in ("ffa", "ctf", "koth"):
+    if mode not in ("ffa", "ctf", "koth", "hockey", "football"):
         mode = "ctf" if {"blue", "red"} <= flag_teams else "koth" if "center" in flag_teams else "ffa"
     if not any(m["kind"] == "spawn" for m in markers):
         raise LevelError("Place a spawn")
@@ -176,6 +185,15 @@ def _clean(level: dict[str, Any]) -> dict[str, Any]:
         raise LevelError("Capture the flag needs a blue flag and a red flag")
     if mode == "koth" and "center" not in flag_teams:
         raise LevelError("King of the hill needs a hill flag")
+    if mode in ("hockey", "football"):
+        goals = {m["team"] for m in markers if m["kind"] == "goal"}
+        spawn_teams = {m["team"] for m in markers if m["kind"] == "spawn"}
+        if not {"blue", "red"} <= goals:
+            raise LevelError("Place a goal for blue and a goal for red")
+        if "center" not in flag_teams:
+            raise LevelError("Place the " + ("puck" if mode == "hockey" else "ball") + " spot")
+        if not {"blue", "red"} <= spawn_teams:
+            raise LevelError("Sports need a blue spawn and a red spawn")
 
     return {"name": name, "theme": theme, "mode": mode, "blocks": blocks, "markers": markers}
 
@@ -410,7 +428,18 @@ def _points(markers: list[dict[str, Any]]) -> dict[str, tuple[float, float, floa
     return points
 
 
+def _goals(markers: list[dict[str, Any]]) -> dict[str, tuple[float, ...]]:
+    """Score zones. goal1 scores for blue and goal2 for red, as in the game's own stadiums."""
+    boxes: dict[str, tuple[float, ...]] = {}
+    for name, team in (("goal1", "blue"), ("goal2", "red")):
+        goal = next((m for m in markers if m["kind"] == "goal" and m["team"] == team), None)
+        if goal:
+            boxes[name] = (goal["x"], goal["y"] + goal["h"] / 2, goal["z"], 0.0, 0.0, 0.0, goal["w"], goal["h"], goal["d"])
+    return boxes
+
+
 def _bounds(blocks: list[dict[str, Any]]) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """Camera focus box and the box that kills anything leaving it."""
     min_x = min(b["x"] - b["w"] / 2 for b in blocks)
     max_x = max(b["x"] + b["w"] / 2 for b in blocks)
     min_z = min(b["z"] - b["d"] / 2 for b in blocks)
@@ -428,6 +457,8 @@ def _bounds(blocks: list[dict[str, Any]]) -> tuple[tuple[float, ...], tuple[floa
 
 def play_types(mode: str) -> list[str]:
     """Game types the map offers. Every map also allows plain free-for-all rounds."""
+    if mode in ("hockey", "football"):
+        return [mode, "melee"]
     if mode == "ctf":
         return ["team_flag", "melee"]
     if mode == "koth":
@@ -450,6 +481,7 @@ from bascenev1lib.gameutils import SharedObjects
 # Loose meshes live in <mods>/meshes/. Each part: (mesh, tint, game texture, flat color if that is missing).
 PARTS = {parts}
 COLLISION = {collision!r}
+ICE = {ice!r}
 THEME = {theme}
 
 
@@ -461,6 +493,13 @@ def _texture(name: str) -> Any:
         return getattr(_classicmapassets.textures, name).get()
     except Exception:
         return None
+
+
+def _ice_material() -> Any:
+    """Near-zero friction, like the game's hockey stadium."""
+    material = bs.Material()
+    material.add_actions(actions=('modify_part_collision', 'friction', 0.01))
+    return material
 
 
 class _Defs:
@@ -486,6 +525,7 @@ class LevelMap(bs.Map):
             ],
             'collision_mesh': bs.getcollisionmesh(COLLISION),
             'white': bs.gettexture('white'),
+            'ice': _ice_material(),
         }}
 
     def __init__(self) -> None:
@@ -497,9 +537,10 @@ class LevelMap(bs.Map):
             delegate=self,
             attrs={{
                 'collision_mesh': data['collision_mesh'],
-                'materials': [shared.footing_material],
+                'materials': [shared.footing_material] + ([data['ice']] if ICE else []),
             }},
         )
+        self.is_hockey = ICE
         self.visuals = [
             bs.newnode(
                 'terrain',
@@ -588,13 +629,16 @@ def build_level(level: dict[str, Any], assets: Any = None) -> dict[str, Any]:
         + "".join(f"    ({n!r}, {_tuple(t)}, {a!r}, {_tuple(c)}),\n" for n, t, a, c in parts)
         + ")",
         collision=slug,
+        ice=clean["mode"] == "hockey",
         theme="{\n" + "".join(f"    {k!r}: {_tuple(v)},\n" for k, v in theme.items()) + "}",
         points=render_points(),
         boxes="{\n        'area_of_interest_bounds': "
         + _tuple(interest)
         + ",\n        'map_bounds': "
         + _tuple(play)
-        + ",\n    }",
+        + ",\n"
+        + "".join(f"        {k!r}: {_tuple(v)},\n" for k, v in _goals(clean["markers"]).items())
+        + "    }",
         types=play_types(clean["mode"]),
     )
     return {"slug": slug, "name": clean["name"], "python": python, "meshes": meshes}

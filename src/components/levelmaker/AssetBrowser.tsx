@@ -1,4 +1,4 @@
-import { Bomb, Flag, Gift, Shapes, User, type LucideIcon } from 'lucide-react';
+import { Bomb, Flag, Gift, Goal, Shapes, User, type LucideIcon } from 'lucide-react';
 import type { GamePiece } from '../../services/api';
 import { assetDrag } from './assetDrag';
 import type { ThumbnailMap } from './sceneController';
@@ -16,7 +16,7 @@ interface AssetBrowserProps {
   onPickPiece: (id: string) => void;
 }
 
-const KIND_ICONS: Record<MarkerKind, LucideIcon> = { spawn: User, flag: Flag, powerup: Gift, tnt: Bomb };
+const KIND_ICONS: Record<MarkerKind, LucideIcon> = { spawn: User, flag: Flag, powerup: Gift, tnt: Bomb, goal: Goal };
 
 interface TileProps {
   asset: Asset;

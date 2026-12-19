@@ -18,6 +18,7 @@ and its cache folders (the game downloads map art there the first time it runs).
 
 from __future__ import annotations
 
+import ast
 import base64
 import json
 import os
@@ -111,6 +112,28 @@ def label_of(name: str) -> str:
     return re.sub(r"_level$", "", name).replace("_", " ").title()
 
 
+def _read_points(path: Path) -> dict[str, tuple[float, ...]]:
+    """The named points (spawns, flags, powerups) in one of the game's generated mapdata files."""
+
+    def value(node: ast.AST) -> tuple[float, ...]:
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return value(node.left) + value(node.right)
+        result = ast.literal_eval(node)
+        return tuple(float(v) for v in result)
+
+    points: dict[str, tuple[float, ...]] = {}
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1):
+            continue
+        target = node.targets[0]
+        if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name) and target.value.id == "points":
+            try:
+                points[ast.literal_eval(target.slice)] = value(node.value)
+            except (ValueError, TypeError, SyntaxError):
+                continue
+    return points
+
+
 def _split_mesh(mesh: dict[str, Any]) -> list[dict[str, Any]]:
     """Connected chunks of a mesh, largest first, each recentred with its base at y = 0."""
     positions: list[float] = mesh["positions"]
@@ -157,6 +180,7 @@ def _split_mesh(mesh: dict[str, Any]) -> list[dict[str, Any]]:
             out_uv += mesh["uvs"][2 * v : 2 * v + 2]
         chunks.append(
             {
+                "offset": [round(v, 4) for v in offset],
                 "size": [round(highs[a] - lows[a], 4) for a in range(3)],
                 "positions": out_pos,
                 "normals": out_norm,
@@ -346,6 +370,60 @@ class GameAssets:
         self._pieces = found
         return found
 
+    def _mapdata_path(self, map_id: str) -> Path:
+        return self.data_dir / "python" / "bascenev1lib" / "mapdata" / f"{map_id.removesuffix('_level')}.py"
+
+    def start_level(self, map_id: str) -> dict[str, Any]:
+        """A level that rebuilds one of the game's maps from its own pieces and spawn points."""
+        from studio.level_export import MARKER_LIFT
+
+        info = self._map(map_id)
+        mapdata = self._mapdata_path(info.id)
+        pieces = [p for p in self.pieces() if p["id"].startswith(f"{info.id}:")]
+        if not pieces or not mapdata.is_file():
+            raise GameAssetError("That map can't be used as a starting point")
+        points = _read_points(mapdata)
+
+        blocks = [
+            {
+                "kind": "piece",
+                "piece": p["id"],
+                "x": p["offset"][0],
+                "y": p["offset"][1],
+                "z": p["offset"][2],
+                "w": p["size"][0],
+                "h": p["size"][1],
+                "d": p["size"][2],
+                "mat": 0,
+                "dir": "-z",
+            }
+            for p in pieces
+        ]
+        markers: list[dict[str, Any]] = []
+
+        def add(kind: str, team: str | None, key: str) -> None:
+            point = points.get(key)
+            if point:
+                markers.append(
+                    {"kind": kind, "team": team, "x": round(point[0], 3), "y": round(point[1] - MARKER_LIFT[kind], 3), "z": round(point[2], 3)}
+                )
+
+        add("spawn", "blue", "spawn1")
+        add("spawn", "red", "spawn2")
+        team_spawns = [(m["x"], m["z"]) for m in markers]
+        numbered = lambda prefix: sorted((k for k in points if re.fullmatch(prefix + r"\d+", k)), key=lambda k: int(k[len(prefix):]))  # noqa: E731
+        for key in numbered("ffa_spawn"):
+            if all(abs(points[key][0] - x) + abs(points[key][2] - z) > 0.5 for x, z in team_spawns):
+                add("spawn", None, key)
+        add("flag", "blue", "flag1")
+        add("flag", "red", "flag2")
+        for key in numbered("powerup_spawn"):
+            add("powerup", None, key)
+        for key in numbered("tnt"):
+            add("tnt", None, key)
+        both_flags = "flag1" in points and "flag2" in points
+        return {"name": info.label, "theme": "day", "mode": "ctf" if both_flags else "ffa", "blocks": blocks, "markers": markers}
+
     def piece(self, piece_id: str) -> dict[str, Any] | None:
         return next((p for p in self.pieces() if p["id"] == piece_id), None)
 
@@ -401,7 +479,10 @@ class GameAssets:
         return {
             "found": True,
             "directory": str(self.data_dir.parent),
-            "maps": [{"id": m.id, "label": m.label} for m in self.available_maps()],
+            "maps": [
+                {"id": m.id, "label": m.label, "start": (self._mapdata_path(m.id)).is_file()}
+                for m in self.available_maps()
+            ],
             "characters": self.characters(),
             "cache_searched": [str(r.parent) for r in self.blob_roots[1:]],
         }

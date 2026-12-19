@@ -96,6 +96,37 @@ class ModeTest(unittest.TestCase):
         self.assertIn("['melee']", source)
 
 
+class SportsTest(unittest.TestCase):
+    MARKERS = [
+        {"kind": "spawn", "x": -5, "y": 1, "z": 5, "team": "blue"},
+        {"kind": "spawn", "x": 5, "y": 1, "z": 5, "team": "red"},
+        {"kind": "flag", "x": 0, "y": 1, "z": 0, "team": "center"},
+        {"kind": "goal", "x": 7, "y": 1, "z": 0, "team": "blue", "w": 2, "h": 3, "d": 8},
+        {"kind": "goal", "x": -7, "y": 1, "z": 0, "team": "red"},
+    ]
+
+    def test_hockey_has_goals_a_puck_spot_and_ice(self):
+        source = build_level({**LEVEL, "mode": "hockey", "markers": self.MARKERS})["python"]
+        self.assertIn("['hockey', 'melee']", source)
+        self.assertIn("ICE = True", source)
+        self.assertIn("'goal1': (7, 2.5, 0, 0, 0, 0, 2, 3, 8)", source)
+        self.assertIn("'goal2'", source)
+        self.assertIn("'flag_default'", source)
+
+    def test_football_is_not_icy(self):
+        source = build_level({**LEVEL, "mode": "football", "markers": self.MARKERS})["python"]
+        self.assertIn("['football', 'melee']", source)
+        self.assertIn("ICE = False", source)
+
+    def test_sports_need_both_goals_the_ball_and_team_spawns(self):
+        for drop in ("goal", "flag"):
+            markers = [m for m in self.MARKERS if m["kind"] != drop]
+            with self.assertRaises(LevelError):
+                build_level({**LEVEL, "mode": "hockey", "markers": markers})
+        with self.assertRaises(LevelError):
+            build_level({**LEVEL, "mode": "football", "markers": self.MARKERS[2:]})
+
+
 class PieceTest(unittest.TestCase):
     BLOCK = {"kind": "piece", "piece": "the_pad_level:0", "x": 10, "y": 2, "z": -3, "w": 4, "h": 3, "d": 2, "dir": "+z"}
 

@@ -350,6 +350,8 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json(200, assets.character(query.get("name", ["neo_spaz"])[0]))
             elif path == "/api/game/props":
                 self.send_json(200, assets.props())
+            elif path == "/api/game/start":
+                self.send_json(200, assets.start_level(query.get("map", [""])[0]))
             elif path == "/api/game/pieces":
                 self.send_json(200, assets.pieces())
             elif path == "/api/game/mesh":

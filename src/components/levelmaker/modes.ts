@@ -1,4 +1,4 @@
-import { Crown, Flag, Swords, type LucideIcon } from 'lucide-react';
+import { Crown, Flag, Snowflake, Swords, Trophy, type LucideIcon } from 'lucide-react';
 import type { Level, Marker, MarkerKind, Mode, Team } from './types';
 
 export interface ObjectSpec {
@@ -42,6 +42,30 @@ export const MODES: { id: Mode; label: string; icon: LucideIcon; objects: Object
       { kind: 'tnt', team: null, label: 'TNT' },
     ],
   },
+  ...(['hockey', 'football'] as const).map((id) => {
+    const ball = id === 'hockey' ? 'Puck' : 'Ball';
+    return {
+      id,
+      label: id === 'hockey' ? 'Ice hockey' : 'Football',
+      icon: id === 'hockey' ? Snowflake : Trophy,
+      objects: [
+        { kind: 'goal' as const, team: 'blue' as const, label: 'Blue scores' },
+        { kind: 'goal' as const, team: 'red' as const, label: 'Red scores' },
+        { kind: 'flag' as const, team: 'center' as const, label: `${ball} spot` },
+        { kind: 'spawn' as const, team: 'blue' as const, label: 'Blue spawn' },
+        { kind: 'spawn' as const, team: 'red' as const, label: 'Red spawn' },
+        { kind: 'powerup' as const, team: null, label: 'Powerup' },
+      ],
+    };
+  }),
+];
+
+const SPORT_NEEDS = (ball: string): ObjectSpec[] => [
+  { kind: 'goal', team: 'blue', label: 'Place the goal blue scores in' },
+  { kind: 'goal', team: 'red', label: 'Place the goal red scores in' },
+  { kind: 'flag', team: 'center', label: `Place the ${ball} spot` },
+  { kind: 'spawn', team: 'blue', label: 'Place a blue spawn' },
+  { kind: 'spawn', team: 'red', label: 'Place a red spawn' },
 ];
 
 /** What a level must contain before it can be played in this mode. */
@@ -57,6 +81,8 @@ export const REQUIRED: Record<Mode, ObjectSpec[]> = {
     { kind: 'flag', team: 'center', label: 'Place the hill flag' },
     { kind: 'spawn', team: null, label: 'Place a spawn' },
   ],
+  hockey: SPORT_NEEDS('puck'),
+  football: SPORT_NEEDS('ball'),
 };
 
 export const objectKey = (kind: MarkerKind, team: Team) => `${kind}:${team ?? 'any'}`;

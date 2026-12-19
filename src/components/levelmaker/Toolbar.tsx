@@ -1,4 +1,4 @@
-import { Bomb, Box, Eraser, Flag, Gift, MousePointer2, Shapes, TriangleRight, User, type LucideIcon } from 'lucide-react';
+import { Bomb, Goal, Box, Eraser, Flag, Gift, MousePointer2, Shapes, TriangleRight, User, type LucideIcon } from 'lucide-react';
 import type { Tool } from './types';
 
 export const TOOLS: { id: Tool; label: string; key: string; icon: LucideIcon }[] = [
@@ -10,6 +10,7 @@ export const TOOLS: { id: Tool; label: string; key: string; icon: LucideIcon }[]
   { id: 'flag', label: 'Flag', key: 'F', icon: Flag },
   { id: 'powerup', label: 'Powerup', key: 'P', icon: Gift },
   { id: 'tnt', label: 'TNT', key: 'T', icon: Bomb },
+  { id: 'goal', label: 'Goal', key: 'O', icon: Goal },
   { id: 'erase', label: 'Erase', key: 'X', icon: Eraser },
 ];
 

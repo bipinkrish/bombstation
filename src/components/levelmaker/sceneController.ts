@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CharacterTemplate, type CharacterData } from './character';
 import { ktx2ToTexture } from './ktx2';
 import { blockFaces, isTopFace } from './geometry';
-import { clampCoord, ridersOf, round3, snap } from './ops';
+import { clampCoord, ridersOf, round3, snap, snapToBlocks } from './ops';
 import { FACE_TEXTURES, MATERIALS, TEAM_COLORS, THEMES, type FaceTexture, type ThemeLook } from './palette';
 import type { Asset, Block, Brush, Level, Marker, MarkerKind, Selection, Team, Tool } from './types';
 
@@ -558,7 +558,7 @@ export class SceneController {
     const seen = new Set<string>();
     for (const m of level.markers) {
       seen.add(m.id);
-      const sig = [m.kind, m.team, m.x, m.y, m.z].join('|');
+      const sig = [m.kind, m.team, m.x, m.y, m.z, m.w, m.h, m.d].join('|');
       const existing = this.markers.get(m.id);
       if (existing?.sig === sig) continue;
       if (existing) this.disposeObject(existing.object);
@@ -681,18 +681,13 @@ export class SceneController {
     if (!piece) return null;
     const [nw, nh, nd] = piece.data.size;
     const turned = brush.dir === '+x' || brush.dir === '-x';
-    return {
-      kind: 'piece',
-      piece: piece.data.id,
-      x: clampCoord(snap(surface.point.x, GRID)),
-      y: this.baseHeight(surface),
-      z: clampCoord(snap(surface.point.z, GRID)),
-      w: round3(turned ? nd : nw),
-      h: round3(nh),
-      d: round3(turned ? nw : nd),
-      mat: 0,
-      dir: brush.dir,
-    };
+    const size = { w: round3(turned ? nd : nw), h: round3(nh), d: round3(turned ? nw : nd) };
+    const y = this.baseHeight(surface);
+    const at = snapToBlocks(
+      this.host.getLevel(),
+      { ...size, y, x: snap(surface.point.x, GRID), z: snap(surface.point.z, GRID) },
+    );
+    return { kind: 'piece', piece: piece.data.id, x: clampCoord(at.x), y, z: clampCoord(at.z), ...size, mat: 0, dir: brush.dir };
   }
 
   // --- Drag and drop from the asset browser ------------------------------------------------
@@ -782,7 +777,7 @@ export class SceneController {
     const variants: [MarkerKind, Team][] = [
       ['spawn', null], ['spawn', 'blue'], ['spawn', 'red'],
       ['flag', 'blue'], ['flag', 'red'], ['flag', 'center'],
-      ['powerup', null], ['tnt', null],
+      ['powerup', null], ['tnt', null], ['goal', 'blue'], ['goal', 'red'],
     ];
     for (const [kind, team] of variants) {
       const m: Marker = { id: kind, kind, team, x: 0, y: 0, z: 0 };
@@ -933,8 +928,17 @@ export class SceneController {
     } else {
       const point = this.planePoint(drag.planeY);
       if (!point) return;
-      const dx = snap(point.x - drag.start.x, GRID);
-      const dz = snap(point.z - drag.start.z, GRID);
+      let dx = snap(point.x - drag.start.x, GRID);
+      let dz = snap(point.z - drag.start.z, GRID);
+      if (!e.altKey) {
+        const level = this.host.getLevel();
+        const block = level.blocks.find((b) => b.id === drag.id);
+        if (block) {
+          const at = snapToBlocks(level, { ...block, x: drag.orig.x + dx, z: drag.orig.z + dz }, block.id);
+          dx = at.x - drag.orig.x;
+          dz = at.z - drag.orig.z;
+        }
+      }
       if (dx === drag.applied.x && dz === drag.applied.z) return;
       drag.applied = { x: dx, z: dz };
       this.host.update((level) => ({
@@ -1150,7 +1154,20 @@ function buildMarker(m: Marker): THREE.Group {
   const group = new THREE.Group();
   const color = teamColor(m.team);
 
-  if (m.kind === 'spawn') {
+  if (m.kind === 'goal') {
+    const [w, h, d] = [m.w ?? 3, m.h ?? 2.5, m.d ?? 6];
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.28, depthWrite: false }),
+    );
+    box.position.y = h / 2;
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(box.geometry),
+      new THREE.LineBasicMaterial({ color }),
+    );
+    edges.position.y = h / 2;
+    group.add(box, edges);
+  } else if (m.kind === 'spawn') {
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.06, 28), clay(color, 0.35));
     ring.position.y = 0.03;
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.5, 6, 14), clay(color));

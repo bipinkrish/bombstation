@@ -142,7 +142,7 @@ export function Inspector({
 
   if (marker) {
     const teams = marker.kind === 'spawn' || marker.kind === 'flag' ? TEAM_OPTIONS[marker.kind] : null;
-    const title = { spawn: 'Spawn', flag: 'Flag', powerup: 'Powerup', tnt: 'TNT' }[marker.kind];
+    const title = { spawn: 'Spawn', flag: 'Flag', powerup: 'Powerup', tnt: 'TNT', goal: 'Goal' }[marker.kind];
     return (
       <aside className="lm-inspector" aria-label="Properties">
         <div className="lm-inspector-head">
@@ -169,6 +169,13 @@ export function Inspector({
           <NumberField label="X" value={marker.x} step={0.5} onChange={(x) => onPatchMarker(marker.id, { x })} />
           <NumberField label="Y" value={marker.y} step={0.5} onChange={(y) => onPatchMarker(marker.id, { y })} />
           <NumberField label="Z" value={marker.z} step={0.5} onChange={(z) => onPatchMarker(marker.id, { z })} />
+          {marker.kind === 'goal' && (
+            <>
+              <NumberField label="W" value={marker.w ?? 3} min={0.5} step={0.5} onChange={(w) => onPatchMarker(marker.id, { w })} />
+              <NumberField label="H" value={marker.h ?? 2.5} min={0.5} step={0.5} onChange={(h) => onPatchMarker(marker.id, { h })} />
+              <NumberField label="D" value={marker.d ?? 6} min={0.5} step={0.5} onChange={(d) => onPatchMarker(marker.id, { d })} />
+            </>
+          )}
         </div>
       </aside>
     );

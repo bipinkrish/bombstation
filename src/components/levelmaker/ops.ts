@@ -29,6 +29,54 @@ export function surfaceY(level: Level, x: number, z: number): number | null {
   return best;
 }
 
+const SNAP_DISTANCE = 1;
+
+interface Footprint {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  d: number;
+}
+
+function snapAxis(pos: number, size: number, edges: [number, number][]): number {
+  const lo = pos - size / 2;
+  const hi = pos + size / 2;
+  let best = 0;
+  let distance = SNAP_DISTANCE;
+  for (const [a, b] of edges) {
+    // Butt against either side of a neighbour, or line up with one of its edges.
+    for (const delta of [b - lo, a - hi, a - lo, b - hi]) {
+      if (Math.abs(delta) < distance) {
+        best = delta;
+        distance = Math.abs(delta);
+      }
+    }
+  }
+  return pos + best;
+}
+
+/** Nudge a block's footprint so its edges meet or line up with nearby blocks at a similar height. */
+export function snapToBlocks(level: Level, at: Footprint, ignoreId?: string): { x: number; z: number } {
+  const near = level.blocks.filter(
+    (o) => o.id !== ignoreId && o.y < at.y + at.h + 0.5 && o.y + o.h > at.y - 0.5,
+  );
+  const alongZ = (o: Block) => Math.abs(o.z - at.z) < (o.d + at.d) / 2 + SNAP_DISTANCE;
+  const x = snapAxis(
+    at.x,
+    at.w,
+    near.filter(alongZ).map((o): [number, number] => [o.x - o.w / 2, o.x + o.w / 2]),
+  );
+  const alongX = (o: Block) => Math.abs(o.x - x) < (o.w + at.w) / 2 + SNAP_DISTANCE;
+  const z = snapAxis(
+    at.z,
+    at.d,
+    near.filter(alongX).map((o): [number, number] => [o.z - o.d / 2, o.z + o.d / 2]),
+  );
+  return { x: round3(x), z: round3(z) };
+}
+
 /** Markers standing on top of a block, so they can travel with it. */
 export function ridersOf(level: Level, block: Block): Marker[] {
   return level.markers.filter((m) => {
@@ -48,12 +96,16 @@ export function withMode(level: Level, mode: Mode): Level {
   const middle = [...level.blocks].sort(
     (a, b) => Math.hypot(a.x - meanX, a.z - meanZ) - Math.hypot(b.x - meanX, b.z - meanZ),
   )[0];
-  const spot = (team: Team): Block => (team === 'blue' ? byX[0] : team === 'red' ? byX[byX.length - 1] : middle);
+  // A goal belongs at the far end from the team that scores in it.
+  const spot = (team: Team, kind: string): Block => {
+    const left = kind === 'goal' ? team === 'red' : team === 'blue';
+    return team === 'center' || team === null ? middle : left ? byX[0] : byX[byX.length - 1];
+  };
   const added: Marker[] = need.map((spec) => {
-    const block = spot(spec.team);
+    const block = spot(spec.team, spec.kind);
     const offset = Math.min(1.5, block.d / 4);
     const x = block.x;
-    const z = block.z + (spec.kind === 'spawn' ? offset : -offset);
+    const z = block.z + (spec.kind === 'spawn' ? offset : spec.kind === 'goal' ? 0 : -offset);
     return { id: newId(), kind: spec.kind, team: spec.team, x, y: surfaceY(level, x, z) ?? block.y + block.h, z };
   });
   return { ...next, markers: [...level.markers, ...added] };
@@ -69,6 +121,17 @@ export function findProblems(level: Level): Problem[] {
   if (level.blocks.length === 0) problems.push({ severity: 'error', message: 'Add a block' });
   for (const spec of missing(level)) problems.push({ severity: 'error', message: spec.label });
   const floating = level.markers.filter((m) => {
+    if (m.kind === 'goal') return false;
+    // A game piece has rims and dips, so anything inside its outline counts as standing on it.
+    const onPiece = level.blocks.some(
+      (b) =>
+        b.kind === 'piece' &&
+        Math.abs(m.x - b.x) <= b.w / 2 &&
+        Math.abs(m.z - b.z) <= b.d / 2 &&
+        m.y >= b.y - 1.2 &&
+        m.y <= b.y + b.h + 0.6,
+    );
+    if (onPiece) return false;
     const y = surfaceY(level, m.x, m.z);
     return y === null || Math.abs(y - m.y) > 0.6;
   });

@@ -134,7 +134,11 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
         const taken = new Set(level.markers.filter((m) => m.kind === 'flag').map((m) => m.team));
         team = !taken.has('blue') ? 'blue' : !taken.has('red') ? 'red' : 'center';
       }
-      const marker: Marker = { id: newId(), kind, team, ...at };
+      if (kind === 'goal' && chosen === undefined) {
+        const taken = new Set(level.markers.filter((m) => m.kind === 'goal').map((m) => m.team));
+        team = !taken.has('blue') ? 'blue' : 'red';
+      }
+      const marker: Marker = { id: newId(), kind, team, ...at, ...(kind === 'goal' ? { w: 3, h: 2.5, d: 6 } : {}) };
       commit((l) => ({ ...l, markers: [...l.markers, marker] }));
       setSelection({ type: 'marker', id: marker.id });
     },
@@ -231,6 +235,21 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   const setName = useCallback((name: string) => commit((l) => ({ ...l, name })), [commit]);
   const setTheme = useCallback((theme: ThemeId) => commit((l) => ({ ...l, theme })), [commit]);
 
+  /** Replace the level with one built elsewhere (a real map's layout); markers and blocks get fresh ids. */
+  const loadLevel = useCallback(
+    (next: Omit<Level, 'blocks' | 'markers'> & { blocks: Omit<Block, 'id'>[]; markers: Omit<Marker, 'id'>[] }) => {
+      commit((l) => ({
+        ...next,
+        name: next.name || l.name,
+        blocks: next.blocks.map((b) => ({ ...b, id: newId() })),
+        markers: next.markers.map((m) => ({ ...m, id: newId() })),
+      }));
+      setSelection(null);
+      setFrameToken((n) => n + 1);
+    },
+    [commit],
+  );
+
   const startLevel = useCallback(
     (preset: PresetId) => {
       commit((l) => createLevel(preset, l.name));
@@ -284,6 +303,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
     setName,
     setTheme,
     startLevel,
+    loadLevel,
     frame,
     undo,
     redo,

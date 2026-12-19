@@ -1,9 +1,9 @@
 export type ThemeId = 'day' | 'sunset' | 'night';
 export type Dir = '+x' | '-x' | '+z' | '-z';
-export type MarkerKind = 'spawn' | 'flag' | 'powerup' | 'tnt';
+export type MarkerKind = 'spawn' | 'flag' | 'powerup' | 'tnt' | 'goal';
 export type Team = 'blue' | 'red' | 'center' | null;
-export type Mode = 'ffa' | 'ctf' | 'koth';
-export type Tool = 'select' | 'box' | 'ramp' | 'piece' | 'spawn' | 'flag' | 'powerup' | 'tnt' | 'erase';
+export type Mode = 'ffa' | 'ctf' | 'koth' | 'hockey' | 'football';
+export type Tool = 'select' | 'box' | 'ramp' | 'piece' | 'spawn' | 'flag' | 'powerup' | 'tnt' | 'goal' | 'erase';
 
 export interface Block {
   id: string;
@@ -29,6 +29,10 @@ export interface Marker {
   x: number;
   y: number;
   z: number;
+  /** Size of a goal zone. */
+  w?: number;
+  h?: number;
+  d?: number;
 }
 
 export interface Level {

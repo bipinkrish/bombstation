@@ -1,3 +1,4 @@
+import type { Block, Level, Marker } from '../components/levelmaker/types';
 /**
  * src/services/api.ts — Typed REST Client for BombStation Backend
  */
@@ -97,7 +98,7 @@ export interface LevelExportResult {
 export interface GameStatus {
   found: boolean;
   directory: string;
-  maps: { id: string; label: string }[];
+  maps: { id: string; label: string; start: boolean }[];
   characters: string[];
   cache_searched: string[];
 }
@@ -343,6 +344,10 @@ export const api = {
   async getGameAtlas(dir: string, name: string): Promise<ArrayBuffer | null> {
     const res = await fetch(`${API_BASE}/api/game/texture?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`);
     return res.ok ? res.arrayBuffer() : null;
+  },
+
+  async getGameStart(dir: string, map: string): Promise<Omit<Level, 'blocks' | 'markers'> & { blocks: Omit<Block, 'id'>[]; markers: Omit<Marker, 'id'>[] }> {
+    return request(`/api/game/start?dir=${encodeURIComponent(dir)}&map=${encodeURIComponent(map)}`);
   },
 
   async getGamePieces(dir: string): Promise<GamePiece[]> {
