@@ -1,37 +1,17 @@
 import React from 'react';
-import {
-  Gamepad2,
-  SlidersHorizontal,
-  Zap,
-  Bomb,
-  Swords,
-  Sparkles,
-  PanelLeftClose,
-  PanelLeft,
-  type LucideIcon,
-} from 'lucide-react';
-
-export type TabId = 'server' | 'config' | 'plugins' | 'maker' | 'scene' | 'mcp';
+import { Bomb, PanelLeftClose, PanelLeft } from 'lucide-react';
+import { GROUPS, type GroupId } from '../navigation';
 
 interface SidebarProps {
-  activeTab: TabId;
-  onTabChange: (tab: TabId) => void;
+  activeGroup: GroupId;
+  onGroupChange: (group: GroupId) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
 }
 
-const NAV_ITEMS: { id: TabId; label: string; icon: LucideIcon }[] = [
-  { id: 'server', label: 'Server', icon: Gamepad2 },
-  { id: 'config', label: 'Settings', icon: SlidersHorizontal },
-  { id: 'plugins', label: 'Plugins', icon: Zap },
-  { id: 'maker', label: 'Mod Maker', icon: Bomb },
-  { id: 'scene', label: 'Arena', icon: Swords },
-  { id: 'mcp', label: 'AI', icon: Sparkles },
-];
-
 export const Sidebar: React.FC<SidebarProps> = ({
-  activeTab,
-  onTabChange,
+  activeGroup,
+  onGroupChange,
   collapsed,
   onToggleCollapse,
 }) => (
@@ -55,11 +35,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     </div>
 
     <nav className="sidebar-nav">
-      {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+      {GROUPS.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
-          className={`nav-item ${activeTab === id ? 'active' : ''}`}
-          onClick={() => onTabChange(id)}
+          className={`nav-item ${activeGroup === id ? 'active' : ''}`}
+          onClick={() => onGroupChange(id)}
           title={collapsed ? label : undefined}
         >
           <Icon size={18} className="nav-icon" />

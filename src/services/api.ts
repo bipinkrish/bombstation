@@ -87,6 +87,13 @@ export interface StudioTemplate {
   code: string;
 }
 
+export interface LevelExportResult {
+  name: string;
+  slug: string;
+  path: string;
+  files: string[];
+}
+
 export interface StudioFile {
   name: string;
   path: string;
@@ -258,6 +265,10 @@ export const api = {
 
   exportMod(source: string, deploy: boolean = false): Promise<{ success: boolean; manifest: ExportManifest }> {
     return postJson('/api/studio/export', { source, deploy });
+  },
+
+  async exportLevel(level: unknown, target: string): Promise<LevelExportResult> {
+    return postJson('/api/level/export', { level, target });
   },
 
   async getSampleAsset(type: 'bob' | 'cob'): Promise<any> {

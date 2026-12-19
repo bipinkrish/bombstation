@@ -37,6 +37,7 @@ from studio.config_manager import (
     parse_toml_file,
     generate_toml,
 )
+from studio.level_export import LevelError, export_level
 from studio.validator import validate_ballistica_code
 from studio.process_manager import (
     ServerProcessManager,
@@ -593,6 +594,17 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
                     target_mods_dir=Path(manager.plugins_path),
                 )
                 self.send_json(200, {"success": True, "manifest": manifest})
+            except Exception as exc:
+                self.send_json(500, {"success": False, "error": str(exc)})
+            return
+
+        if path == "/api/level/export":
+            body = self.read_json_body()
+            target_dir = Path(body.get("target") or str(DEFAULT_MODS_DIR)).expanduser().resolve()
+            try:
+                self.send_json(200, {"success": True, **export_level(body.get("level"), target_dir)})
+            except LevelError as exc:
+                self.send_json(400, {"success": False, "error": str(exc)})
             except Exception as exc:
                 self.send_json(500, {"success": False, "error": str(exc)})
             return

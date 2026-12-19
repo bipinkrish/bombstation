@@ -32,9 +32,9 @@ export function ModList({
   const bufferByPath = new Map(buffers.filter((b) => b.path).map((b) => [b.path, b]));
 
   return (
-    <aside className="mm-list" aria-label="Mods">
+    <aside className="mm-list" aria-label="Files">
       <div className="mm-list-header">
-        <span className="mm-list-title">Mods</span>
+        <span className="mm-list-title">Files</span>
         <button className="macos-icon-btn" onClick={onNew} title="New mod" aria-label="New mod">
           <Plus size={14} />
         </button>

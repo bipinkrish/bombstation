@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Sidebar, TabId } from './components/Sidebar';
+import { Sidebar } from './components/Sidebar';
+import { groupOf, type GroupId, type ViewId } from './navigation';
 import { Header } from './components/Header';
 import { ServerOps } from './components/ServerOps';
 import { ConfigStudio } from './components/ConfigStudio';
@@ -17,7 +18,11 @@ interface Toast {
 }
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<TabId>('server');
+  const [activeView, setActiveView] = useState<ViewId>('console');
+  const [lastView, setLastView] = useState<Record<GroupId, ViewId>>({
+    server: 'console',
+    mods: 'plugins',
+  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [serverStatus, setServerStatus] = useState<ServerStatus>({
     running: false,
@@ -46,10 +51,13 @@ export function App() {
     }, 2800);
   }, []);
 
-  const changeTab = (tab: TabId) => {
-    if (tab === 'maker') setMakerVisited(true);
-    setActiveTab(tab);
+  const showView = (view: ViewId) => {
+    if (view === 'code') setMakerVisited(true);
+    setActiveView(view);
+    setLastView((prev) => ({ ...prev, [groupOf(view).id]: view }));
   };
+
+  const group = groupOf(activeView);
 
   // Keyboard shortcut listener for sidebar toggle (Cmd+B / Ctrl+B)
   useEffect(() => {
@@ -144,33 +152,27 @@ export function App() {
     }
   };
 
-  const tabTitles: { [k in TabId]: string } = {
-    server: 'Server',
-    config: 'Settings',
-    plugins: 'Plugins',
-    maker: 'Mod Maker',
-    scene: 'Arena',
-    mcp: 'AI',
-  };
-
   return (
     <div className="macos-app-container">
       <Sidebar
-        activeTab={activeTab}
-        onTabChange={changeTab}
+        activeGroup={group.id}
+        onGroupChange={(id) => showView(lastView[id])}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
       />
 
       <div className="macos-main-area">
         <Header
-          title={tabTitles[activeTab]}
+          title={group.label}
+          views={group.views}
+          activeView={activeView}
+          onViewChange={showView}
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
         />
 
         <main className="macos-content-viewport">
-          {activeTab === 'server' && (
+          {activeView === 'console' && (
             <ServerOps
               executable={executable}
               setExecutable={setExecutable}
@@ -188,34 +190,34 @@ export function App() {
             />
           )}
 
-          {activeTab === 'config' && (
+          {activeView === 'settings' && (
             <ConfigStudio configPath={configPath} showToast={showToast} />
           )}
 
-          {activeTab === 'plugins' && (
+          {activeView === 'plugins' && (
             <PluginsManager
               modsPath={modsPath}
               onEditPlugin={(name) => {
                 setMakerRequest({ name });
-                changeTab('maker');
+                showView('code');
               }}
               showToast={showToast}
             />
           )}
 
-          {activeTab === 'scene' && (
+          {activeView === 'levels' && (
             <SceneStudio
               onSendToMaker={() => {
-                changeTab('maker');
+                showView('code');
                 showToast('Coordinates ready for your mod');
               }}
               showToast={showToast}
             />
           )}
 
-          {activeTab === 'mcp' && <McpHub />}
+          {activeView === 'ai' && <McpHub />}
           {makerVisited && (
-            <div className="tab-pane" hidden={activeTab !== 'maker'}>
+            <div className="tab-pane" hidden={activeView !== 'code'}>
               <ModMaker modsPath={modsPath} openRequest={makerRequest} showToast={showToast} />
             </div>
           )}

@@ -218,6 +218,8 @@ button {
   min-width: 0;
 }
 
+.macos-header .segmented-control { margin-left: 10px; }
+
 .active-view-name {
   font-size: 19px;
   font-weight: 600;
