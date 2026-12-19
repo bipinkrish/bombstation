@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { SceneController, type ControllerHost } from './sceneController';
+import { SceneController, type BackdropData, type ControllerHost } from './sceneController';
 import type { Brush, Level, Selection, Tool } from './types';
 
 interface ViewportProps {
@@ -8,15 +8,16 @@ interface ViewportProps {
   brush: Brush;
   selection: Selection;
   frameToken: number;
+  backdrop: BackdropData | null;
   host: Omit<ControllerHost, 'getLevel' | 'getTool' | 'getBrush'>;
 }
 
-export function Viewport({ level, tool, brush, selection, frameToken, host }: ViewportProps) {
+export function Viewport({ level, tool, brush, selection, frameToken, backdrop, host }: ViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<SceneController | null>(null);
 
-  const latest = useRef({ level, tool, brush, host });
-  latest.current = { level, tool, brush, host };
+  const latest = useRef({ level, tool, brush, host, backdrop });
+  latest.current = { level, tool, brush, host, backdrop };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -35,6 +36,7 @@ export function Viewport({ level, tool, brush, selection, frameToken, host }: Vi
     controllerRef.current = controller;
     controller.setLevel(latest.current.level);
     controller.setTool(latest.current.tool);
+    controller.setBackdrop(latest.current.backdrop);
     controller.frame(latest.current.level);
     return () => {
       controller.dispose();
@@ -45,6 +47,7 @@ export function Viewport({ level, tool, brush, selection, frameToken, host }: Vi
   useEffect(() => controllerRef.current?.setLevel(level), [level]);
   useEffect(() => controllerRef.current?.setSelection(selection), [selection, level]);
   useEffect(() => controllerRef.current?.setTool(tool), [tool]);
+  useEffect(() => controllerRef.current?.setBackdrop(backdrop), [backdrop]);
   useEffect(() => {
     if (frameToken > 0) controllerRef.current?.frame(latest.current.level);
   }, [frameToken]);

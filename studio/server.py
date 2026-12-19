@@ -37,6 +37,7 @@ from studio.config_manager import (
     parse_toml_file,
     generate_toml,
 )
+from studio.game_assets import GameAssetError, GameAssets, detect_game_dir
 from studio.level_export import LevelError, export_level
 from studio.validator import validate_ballistica_code
 from studio.process_manager import (
@@ -303,6 +304,37 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def handle_game_asset(self, path: str, query: dict[str, list[str]]) -> None:
+        if path == "/api/game/detect":
+            found = detect_game_dir()
+            self.send_json(200, {"path": str(found) if found else None})
+            return
+        directory = query.get("dir", [""])[0]
+        if not directory:
+            self.send_json(400, {"error": "Choose the game folder"})
+            return
+        try:
+            assets = GameAssets(Path(directory))
+            if path == "/api/game/status":
+                self.send_json(200, assets.status())
+            elif path == "/api/game/mesh":
+                self.send_json(200, assets.map_mesh(query.get("map", [""])[0]))
+            elif path == "/api/game/texture":
+                data = assets.map_texture(query.get("map", [""])[0])
+                if data is None:
+                    self.send_json(404, {"error": "No texture"})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.send_json(404, {"error": "Not found"})
+        except GameAssetError as exc:
+            self.send_json(400, {"error": str(exc)})
+
     def read_json_body(self) -> dict[str, Any]:
         content_length = int(self.headers.get("Content-Length", 0))
         if content_length <= 0:
@@ -411,6 +443,10 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
                 configs.append({"name": "Default", "path": str(DEFAULT_CONFIG)})
 
             self.send_json(200, {"executables": executables, "plugin_targets": plugin_targets, "configs": configs})
+            return
+
+        if path.startswith("/api/game/"):
+            self.handle_game_asset(path, query)
             return
 
         if path == "/api/browse":

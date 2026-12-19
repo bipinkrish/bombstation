@@ -94,6 +94,20 @@ export interface LevelExportResult {
   files: string[];
 }
 
+export interface GameStatus {
+  found: boolean;
+  directory: string;
+  maps: { id: string; label: string }[];
+  cache_searched: string[];
+}
+
+export interface GameMesh {
+  positions: number[];
+  normals: number[];
+  uvs: number[];
+  indices: number[];
+}
+
 export interface StudioFile {
   name: string;
   path: string;
@@ -265,6 +279,23 @@ export const api = {
 
   exportMod(source: string, deploy: boolean = false): Promise<{ success: boolean; manifest: ExportManifest }> {
     return postJson('/api/studio/export', { source, deploy });
+  },
+
+  async detectGameDir(): Promise<string | null> {
+    return (await request<{ path: string | null }>('/api/game/detect')).path;
+  },
+
+  async getGameStatus(dir: string): Promise<GameStatus> {
+    return request(`/api/game/status?dir=${encodeURIComponent(dir)}`);
+  },
+
+  async getGameMesh(dir: string, map: string): Promise<GameMesh> {
+    return request(`/api/game/mesh?dir=${encodeURIComponent(dir)}&map=${encodeURIComponent(map)}`);
+  },
+
+  async getGameTexture(dir: string, map: string): Promise<ArrayBuffer | null> {
+    const res = await fetch(`${API_BASE}/api/game/texture?dir=${encodeURIComponent(dir)}&map=${encodeURIComponent(map)}`);
+    return res.ok ? res.arrayBuffer() : null;
   },
 
   async exportLevel(level: unknown, target: string): Promise<LevelExportResult> {

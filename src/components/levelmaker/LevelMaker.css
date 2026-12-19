@@ -231,3 +231,49 @@
 .lm-dir:active, .lm-team:active { transform: translateY(2px); box-shadow: var(--clay-pressed); }
 
 .lm-team-dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.35); }
+
+/* ---- Game files ------------------------------------------------------------ */
+.lm-on { background: var(--clay-sheen), var(--clay-noise), var(--clay-purple); color: #ffffff; }
+
+.lm-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 340px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--clay-noise), var(--bg-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--stone-slab);
+  z-index: 20;
+}
+
+.lm-game-label { font-size: 14px; color: var(--text-heading); }
+.lm-game-path { display: flex; align-items: center; gap: 6px; }
+.lm-game-path .macos-input { flex: 1; min-width: 0; font-size: 12.5px; }
+.lm-game-error { color: var(--accent-amber); font-size: 13px; user-select: text; }
+.lm-game-maps { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.lm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color var(--trans-fast), color var(--trans-fast);
+}
+
+.lm-chip:hover:not(.active) { background-color: rgba(255, 255, 255, 0.08); color: var(--text-primary); }
+
+.lm-chip.active {
+  background: var(--clay-sheen), var(--clay-noise), var(--clay-purple);
+  box-shadow: var(--clay-raised);
+  color: #ffffff;
+}

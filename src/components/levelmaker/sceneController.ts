@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { DDSLoader } from 'three/examples/jsm/loaders/DDSLoader.js';
+import { KTXLoader } from 'three/examples/jsm/loaders/KTXLoader.js';
 import { blockFaces, isTopFace } from './geometry';
 import { clampCoord, ridersOf, round3, snap } from './ops';
 import { MATERIALS, TEAM_COLORS, THEMES, type ThemeLook } from './palette';
 import type { Block, Brush, Level, Marker, MarkerKind, Selection, Team, Tool } from './types';
+
+export interface BackdropData {
+  mesh: { positions: number[]; normals: number[]; uvs: number[]; indices: number[] };
+  texture: ArrayBuffer | null;
+}
 
 export interface ControllerHost {
   getLevel(): Level;
@@ -63,6 +70,7 @@ export class SceneController {
   private markers = new Map<string, Entry<THREE.Group>>();
   private ghost: THREE.LineSegments;
   private highlight = new THREE.Group();
+  private backdrop: THREE.Mesh | null = null;
   private selection: Selection = null;
   private hover: Selection = null;
   private theme: string | null = null;
@@ -131,6 +139,63 @@ export class SceneController {
     this.fitShadow(level);
     this.refreshHighlight();
     this.requestRender();
+  }
+
+  /** Reference scenery read from the player's own game files. */
+  setBackdrop(data: BackdropData | null) {
+    if (this.backdrop) {
+      this.disposeObject(this.backdrop);
+      this.backdrop = null;
+    }
+    if (data) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.mesh.positions, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.mesh.normals, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(data.mesh.uvs, 2));
+      geometry.setIndex(data.mesh.indices);
+      geometry.computeBoundingBox();
+      const box = geometry.boundingBox!;
+      geometry.translate(-(box.min.x + box.max.x) / 2, -0.05 - box.max.y, -(box.min.z + box.max.z) / 2);
+
+      const texture = data.texture ? this.decodeTexture(data.texture) : null;
+      const material = new THREE.MeshStandardMaterial({
+        map: texture,
+        color: texture ? 0xffffff : 0x9a93ae,
+        roughness: 1,
+        metalness: 0,
+        side: THREE.DoubleSide,
+      });
+      this.backdrop = new THREE.Mesh(geometry, material);
+      this.backdrop.receiveShadow = true;
+      this.scene.add(this.backdrop);
+    }
+    this.requestRender();
+  }
+
+  /** DDS/KTX are what the game ships; anything else (or an unsupported GPU) falls back to a flat color. */
+  private decodeTexture(buffer: ArrayBuffer): THREE.CompressedTexture | null {
+    try {
+      const head = new Uint8Array(buffer, 0, 4);
+      const isDds = head[0] === 0x44 && head[1] === 0x44 && head[2] === 0x53;
+      const isKtx = head[0] === 0xab && head[1] === 0x4b && head[2] === 0x54;
+      if (!isDds && !isKtx) return null;
+      if (isDds && !this.renderer.extensions.has('WEBGL_compressed_texture_s3tc')) return null;
+      const parsed = isDds ? new DDSLoader().parse(buffer, true) : new KTXLoader().parse(buffer, true);
+      if (!parsed.mipmaps?.length) return null;
+      const texture = new THREE.CompressedTexture(
+        parsed.mipmaps as THREE.CompressedTextureMipmap[],
+        parsed.width,
+        parsed.height,
+        parsed.format as THREE.CompressedPixelFormat,
+      );
+      texture.minFilter = parsed.mipmapCount > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.needsUpdate = true;
+      return texture;
+    } catch {
+      return null;
+    }
   }
 
   setSelection(selection: Selection) {

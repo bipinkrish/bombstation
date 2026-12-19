@@ -5,6 +5,7 @@ import {
   Download,
   FilePlus2,
   Focus,
+  Gamepad2,
   Loader2,
   Moon,
   Redo2,
@@ -13,11 +14,13 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react';
+import { GamePanel } from './GamePanel';
 import { Inspector } from './Inspector';
 import { TOOLS, Toolbar } from './Toolbar';
 import { Viewport } from './Viewport';
 import { PRESETS } from './presets';
 import { THEMES } from './palette';
+import { useGameBackdrop } from './useGameBackdrop';
 import { useLevelMaker } from './useLevelMaker';
 import type { ThemeId } from './types';
 import './LevelMaker.css';
@@ -37,8 +40,11 @@ function isTyping(target: EventTarget | null): boolean {
 
 export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
   const maker = useLevelMaker({ modsPath, notify: showToast });
+  const game = useGameBackdrop();
   const { level, problems } = maker;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [gameOpen, setGameOpen] = useState(false);
+  const gameRef = useRef<HTMLDivElement>(null);
   const [problemsOpen, setProblemsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -92,6 +98,15 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [active]);
+
+  useEffect(() => {
+    if (!gameOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!gameRef.current?.contains(e.target as Node)) setGameOpen(false);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [gameOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -148,6 +163,19 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
               <Focus size={15} />
             </button>
 
+            <div className="lm-menu" ref={gameRef}>
+              <button
+                className={`macos-icon-btn ${game.mapId && game.backdrop ? 'lm-on' : ''}`}
+                onClick={() => setGameOpen((open) => !open)}
+                title="Game files"
+                aria-label="Game files"
+                aria-expanded={gameOpen}
+              >
+                <Gamepad2 size={15} />
+              </button>
+              {gameOpen && <GamePanel game={game} />}
+            </div>
+
             <div className="lm-menu" ref={menuRef}>
               <button
                 className="macos-icon-btn"
@@ -195,6 +223,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
             brush={maker.brush}
             selection={maker.selection}
             frameToken={maker.frameToken}
+            backdrop={game.backdrop}
             host={{
               select: maker.setSelection,
               checkpoint: maker.checkpoint,

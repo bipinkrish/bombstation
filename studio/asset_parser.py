@@ -62,7 +62,7 @@ def parse_bob(data: bytes) -> dict[str, Any]:
     for i in range(vertex_count):
         x, y, z, u, v, nx, ny, nz = _VERTEX.unpack_from(data, offset + i * _VERTEX.size)
         positions += [x, y, z]
-        uvs += [u / 65535.0, 1.0 - v / 65535.0]
+        uvs += [u / 65535.0, v / 65535.0]
         normals += [nx / 32767.0, ny / 32767.0, nz / 32767.0]
     offset += vertex_count * _VERTEX.size
 
@@ -229,7 +229,7 @@ def export_to_obj(mesh_data: dict[str, Any]) -> str:
 
     uvs: Sequence[float] = mesh_data.get("uvs", [])
     for i in range(0, len(uvs), 2):
-        lines.append(f"vt {uvs[i]:.4f} {uvs[i+1]:.4f}")
+        lines.append(f"vt {uvs[i]:.4f} {1.0 - uvs[i+1]:.4f}")
 
     indices: Sequence[int] = mesh_data.get("indices", [])
     has_uv = len(uvs) > 0
