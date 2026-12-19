@@ -21,7 +21,7 @@ export function blockFaces(b: Block): Face[] {
   let verts: Vec3[];
   let faces: number[][];
 
-  if (b.kind === 'box') {
+  if (b.kind !== 'ramp') {
     verts = [
       [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1],
       [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1],
@@ -78,7 +78,7 @@ export function blockSurfaceAt(b: Block, x: number, z: number): number | null {
   const z0 = b.z - b.d / 2;
   const z1 = b.z + b.d / 2;
   if (x < x0 - eps || x > x1 + eps || z < z0 - eps || z > z1 + eps) return null;
-  if (b.kind === 'box') return b.y + b.h;
+  if (b.kind !== 'ramp') return b.y + b.h;
   const clamp = (t: number) => Math.max(0, Math.min(1, t));
   let t: number;
   switch (b.dir) {

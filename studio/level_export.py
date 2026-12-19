@@ -6,13 +6,15 @@ A design is JSON:
     {
       "name": "My Level",
       "theme": "day" | "sunset" | "night",
-      "blocks": [{"kind": "box" | "ramp", "x", "y", "z", "w", "h", "d",
-                  "mat": 0-4, "dir": "+x" | "-x" | "+z" | "-z"}],
+      "blocks": [{"kind": "box" | "ramp" | "piece", "x", "y", "z", "w", "h", "d",
+                  "mat": 0-4, "dir": "+x" | "-x" | "+z" | "-z", "piece": "<map>:<n>"}],
       "markers": [{"kind": "spawn" | "flag" | "powerup" | "tnt",
                    "x", "y", "z", "team": "blue" | "red" | "center"}]
     }
 
 Blocks are centred on (x, z) with their base at y. Ramps rise towards `dir`.
+A piece is a chunk of one of the game's own map meshes (read from the player's install), stretched
+to w/h/d and turned to face `dir`; it keeps the game's texture coordinates.
 Faces are textured with patches of the game's own textures, referenced by name (nothing is copied).
 Export writes next to the mods folder:
 
@@ -123,16 +125,20 @@ def _clean(level: dict[str, Any]) -> dict[str, Any]:
     blocks = []
     for i, b in enumerate(blocks_in, 1):
         kind = b.get("kind")
-        if kind not in ("box", "ramp"):
+        if kind not in ("box", "ramp", "piece"):
             raise LevelError(f"Block {i}: unknown kind")
         direction = b.get("dir", "+z")
-        if kind == "ramp" and direction not in ("+x", "-x", "+z", "-z"):
+        if kind != "box" and direction not in ("+x", "-x", "+z", "-z"):
             raise LevelError(f"Block {i}: bad direction")
+        piece = b.get("piece")
+        if kind == "piece" and not (isinstance(piece, str) and re.fullmatch(r"[a-z0-9_]+:\d+", piece)):
+            raise LevelError(f"Block {i}: unknown piece")
         mat = int(_number(b.get("mat", 0), f"Block {i} material", 0, len(PALETTE) - 1))
         blocks.append(
             {
                 "kind": kind,
                 "dir": direction,
+                "piece": piece if kind == "piece" else None,
                 "mat": mat,
                 "x": _number(b.get("x"), f"Block {i} x", -MAX_COORD, MAX_COORD),
                 "y": _number(b.get("y"), f"Block {i} y", -MAX_COORD, MAX_COORD),
@@ -220,6 +226,37 @@ def block_triangles(b: dict[str, Any]) -> list[tuple[Triangle, Vec3]]:
     ]
     faces = [(0, 1, 2, 3), (3, 2, 5, 4), (0, 1, 5, 4), (0, 3, 4), (1, 2, 5)]
     return _solid(verts, faces)
+
+
+ROTATION = {"-z": 0.0, "+x": math.pi / 2, "+z": math.pi, "-x": 3 * math.pi / 2}
+
+
+def piece_triangles(b: dict[str, Any], piece: dict[str, Any]) -> list[tuple[Triangle, tuple[UV, UV, UV]]]:
+    """A game mesh chunk stretched to the block's size, turned by `dir`, and moved into place.
+
+    Matches the editor: scale in the chunk's own axes, then rotate about y, then translate.
+    """
+    native = piece["size"]
+    angle = ROTATION[b["dir"]]
+    turned = round(angle / (math.pi / 2)) % 2 == 1
+    sx = (b["d"] if turned else b["w"]) / max(native[0], 1e-6)
+    sy = b["h"] / max(native[1], 1e-6)
+    sz = (b["w"] if turned else b["d"]) / max(native[2], 1e-6)
+    cos, sin = math.cos(angle), math.sin(angle)
+
+    points: list[Vec3] = []
+    pos = piece["positions"]
+    for i in range(0, len(pos), 3):
+        x, y, z = pos[i] * sx, pos[i + 1] * sy, pos[i + 2] * sz
+        points.append((b["x"] + x * cos + z * sin, b["y"] + y, b["z"] - x * sin + z * cos))
+    uvs = piece["uvs"]
+    out = []
+    idx = piece["indices"]
+    for t in range(0, len(idx), 3):
+        corners = idx[t : t + 3]
+        tri = (points[corners[0]], points[corners[1]], points[corners[2]])
+        out.append((tri, tuple((uvs[2 * c], uvs[2 * c + 1]) for c in corners)))  # type: ignore[arg-type]
+    return out
 
 
 # --- Texturing -------------------------------------------------------------------------
@@ -479,7 +516,7 @@ class LevelPlugin(babase.Plugin):
 '''
 
 
-def build_level(level: dict[str, Any]) -> dict[str, Any]:
+def build_level(level: dict[str, Any], assets: Any = None) -> dict[str, Any]:
     """Validate a design and produce every output file's bytes/text.
 
     Returns {"slug", "name", "python", "meshes": {filename: bytes}}.
@@ -487,26 +524,40 @@ def build_level(level: dict[str, Any]) -> dict[str, Any]:
     clean = _clean(level)
     slug = slugify(clean["name"])
 
-    groups: dict[tuple[int, bool], list[tuple[Triangle, tuple[UV, UV, UV]]]] = defaultdict(list)
+    groups: dict[tuple[Any, ...], list[tuple[Triangle, tuple[UV, UV, UV]]]] = defaultdict(list)
     collision: list[Triangle] = []
     total = 0
     for block in clean["blocks"]:
+        if block["kind"] == "piece":
+            piece = assets.piece(block["piece"]) if assets is not None else None
+            if piece is None:
+                raise LevelError("A piece in this level needs the game's art; install the game first")
+            pieces = piece_triangles(block, piece)
+            total += len(pieces)
+            if total > MAX_TRIANGLES:
+                raise LevelError("The level is too large. Use fewer pieces")
+            groups[("p", piece["atlas"])] += pieces
+            collision += [tri for tri, _ in pieces]
+            continue
         for tri, normal in block_triangles(block):
             top = _is_top(normal)
             pieces = tile_triangle(tri, normal, MATERIAL_SPEC[block["mat"]]["top" if top else "side"])
             total += len(pieces)
             if total > MAX_TRIANGLES:
                 raise LevelError("The level is too large to texture. Use fewer or smaller blocks")
-            groups[(block["mat"], top)] += pieces
+            groups[("m", block["mat"], top)] += pieces
             collision.append(tri)
 
     meshes: dict[str, bytes] = {}
     parts: list[tuple[str, Vec3, str, Vec3]] = []
-    for index, ((mat, top), pieces) in enumerate(sorted(groups.items())):
+    for index, (key, pieces) in enumerate(sorted(groups.items())):
         mesh_name = f"{slug}_{index}"
         meshes[f"{mesh_name}.bob"] = write_bob([p[0] for p in pieces], [p[1] for p in pieces])
-        face = MATERIAL_SPEC[mat]["top" if top else "side"]
-        parts.append((mesh_name, tuple(face["tint"]), face["atlas"], PALETTE[mat][0 if top else 1]))  # type: ignore[arg-type]
+        if key[0] == "p":
+            parts.append((mesh_name, (1.0, 1.0, 1.0), key[1], (0.62, 0.6, 0.7)))
+        else:
+            face = MATERIAL_SPEC[key[1]]["top" if key[2] else "side"]
+            parts.append((mesh_name, tuple(face["tint"]), face["atlas"], PALETTE[key[1]][0 if key[2] else 1]))  # type: ignore[arg-type]
     meshes[f"{slug}.cob"] = write_cob(collision)
 
     interest, play = _bounds(clean["blocks"])
@@ -538,9 +589,9 @@ def build_level(level: dict[str, Any]) -> dict[str, Any]:
     return {"slug": slug, "name": clean["name"], "python": python, "meshes": meshes}
 
 
-def export_level(level: dict[str, Any], mods_dir: Path) -> dict[str, Any]:
+def export_level(level: dict[str, Any], mods_dir: Path, assets: Any = None) -> dict[str, Any]:
     """Write a level into the mods folder. Returns the written file names."""
-    built = build_level(level)
+    built = build_level(level, assets)
     slug = built["slug"]
 
     target = mods_dir / f"{slug}.py"

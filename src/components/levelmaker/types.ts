@@ -2,11 +2,11 @@ export type ThemeId = 'day' | 'sunset' | 'night';
 export type Dir = '+x' | '-x' | '+z' | '-z';
 export type MarkerKind = 'spawn' | 'flag' | 'powerup' | 'tnt';
 export type Team = 'blue' | 'red' | 'center' | null;
-export type Tool = 'select' | 'box' | 'ramp' | 'spawn' | 'flag' | 'powerup' | 'tnt' | 'erase';
+export type Tool = 'select' | 'box' | 'ramp' | 'piece' | 'spawn' | 'flag' | 'powerup' | 'tnt' | 'erase';
 
 export interface Block {
   id: string;
-  kind: 'box' | 'ramp';
+  kind: 'box' | 'ramp' | 'piece';
   /** Centre of the footprint; the block's base sits at y. */
   x: number;
   y: number;
@@ -15,8 +15,10 @@ export interface Block {
   h: number;
   d: number;
   mat: number;
-  /** Direction a ramp rises towards. */
+  /** Direction a ramp rises towards, or which way a piece is turned. */
   dir: Dir;
+  /** For kind 'piece': id of a chunk of the game's own map art. */
+  piece?: string;
 }
 
 export interface Marker {
@@ -39,6 +41,7 @@ export interface Brush {
   h: number;
   mat: number;
   dir: Dir;
+  piece: string | null;
 }
 
 export type Selection = { type: 'block' | 'marker'; id: string } | null;

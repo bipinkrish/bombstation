@@ -350,12 +350,18 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self.send_json(200, assets.character(query.get("name", ["neo_spaz"])[0]))
             elif path == "/api/game/props":
                 self.send_json(200, assets.props())
+            elif path == "/api/game/pieces":
+                self.send_json(200, assets.pieces())
             elif path == "/api/game/mesh":
                 self.send_json(200, assets.map_mesh(query.get("map", [""])[0]))
             elif path == "/api/game/texture":
                 atlas = query.get("name", [""])[0]
                 if atlas:
-                    data = assets.find_blob(f"textures/{atlas}") if atlas in ATLASES else None
+                    data = (
+                        assets.find_blob(f"textures/{atlas}")
+                        if atlas in ATLASES or re.fullmatch(r"[a-z0-9_]+_level_color", atlas)
+                        else None
+                    )
                 else:
                     data = assets.map_texture(query.get("map", [""])[0])
                 if data is None:
@@ -690,7 +696,12 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             body = self.read_json_body()
             target_dir = Path(body.get("target") or str(DEFAULT_MODS_DIR)).expanduser().resolve()
             try:
-                self.send_json(200, {"success": True, **export_level(body.get("level"), target_dir)})
+                game_dir = body.get("gameDir") or ""
+                try:
+                    assets = GameAssets(Path(game_dir)) if game_dir else None
+                except GameAssetError:
+                    assets = None
+                self.send_json(200, {"success": True, **export_level(body.get("level"), target_dir, assets)})
             except LevelError as exc:
                 self.send_json(400, {"success": False, "error": str(exc)})
             except Exception as exc:

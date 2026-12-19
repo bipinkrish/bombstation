@@ -42,8 +42,8 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
-  const maker = useLevelMaker({ modsPath, notify: showToast });
   const game = useGameBackdrop();
+  const maker = useLevelMaker({ modsPath, gameDir: game.dir, notify: showToast });
   const gameInstall = useGameInstall(async () => {
     const found = await api.detectGameDir();
     if (found) game.chooseDir(found);
@@ -59,6 +59,8 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
 
   const keys = useRef(maker);
   keys.current = maker;
+  const hasPieces = useRef(false);
+  hasPieces.current = !!game.pieces;
 
   useEffect(() => {
     if (!active) return;
@@ -101,7 +103,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
         m.nudgeSelected(0, key === 'pageup' ? 0.5 : -0.5, 0);
       } else {
         const tool = TOOLS.find((t) => t.key.toLowerCase() === key);
-        if (tool) m.setTool(tool.id);
+        if (tool && (tool.id !== 'piece' || hasPieces.current)) m.setTool(tool.id);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -128,7 +130,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
 
   return (
     <div className="lm-root">
-      <Toolbar tool={maker.tool} onChange={maker.setTool} />
+      <Toolbar tool={maker.tool} onChange={maker.setTool} hasPieces={!!game.pieces} />
 
       <section className="lm-main">
         <div className="lm-bar">
@@ -246,6 +248,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
             props={game.props}
             character={game.character}
             atlases={game.atlases}
+            pieces={game.pieces}
             host={{
               select: maker.setSelection,
               checkpoint: maker.checkpoint,
@@ -287,6 +290,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
         tool={maker.tool}
         brush={maker.brush}
         selection={maker.selection}
+        pieces={game.pieces ?? []}
         onBrush={maker.setBrush}
         onPatchBlock={maker.patchBlock}
         onPatchMarker={maker.patchMarker}

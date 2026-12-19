@@ -94,3 +94,38 @@ class GameAssetsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SplitMeshTest(unittest.TestCase):
+    @staticmethod
+    def cube(offset, size):
+        x, y, z = offset
+        corners = [(x + dx * size, y + dy * size, z + dz * size) for dz in (0, 1) for dy in (0, 1) for dx in (0, 1)]
+        faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        return corners, [tuple(f) for f in faces]
+
+    def test_separate_solids_become_recentred_pieces(self):
+        from studio.game_assets import _split_mesh
+
+        positions, indices = [], []
+        for offset, size in (((10, 5, 10), 2), ((-20, 0, 3), 1)):
+            corners, faces = self.cube(offset, size)
+            base = len(positions) // 3
+            for c in corners:
+                positions += list(c)
+            for a, b, c, d in faces:
+                indices += [base + a, base + b, base + c, base + a, base + c, base + d]
+        count = len(positions) // 3
+        mesh = {"positions": positions, "normals": [0.0, 1.0, 0.0] * count, "uvs": [0.5, 0.5] * count, "indices": indices}
+        import studio.game_assets as module
+
+        old = module.MIN_PIECE_TRIANGLES
+        module.MIN_PIECE_TRIANGLES = 4
+        try:
+            pieces = _split_mesh(mesh)
+        finally:
+            module.MIN_PIECE_TRIANGLES = old
+        self.assertEqual(len(pieces), 2)
+        self.assertEqual(pieces[0]["size"], [2.0, 2.0, 2.0])
+        self.assertEqual(min(pieces[0]["positions"][1::3]), 0.0)
+        self.assertAlmostEqual(sum(pieces[0]["positions"][0::3]) / 8, 0.0)

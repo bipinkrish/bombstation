@@ -12,6 +12,16 @@ export interface BackdropData {
   texture: ArrayBuffer | null;
 }
 
+export interface PieceData {
+  id: string;
+  atlas: string;
+  size: [number, number, number];
+  positions: number[];
+  normals: number[];
+  uvs: number[];
+  indices: number[];
+}
+
 export type AtlasData = Record<string, ArrayBuffer>;
 
 export type PropsData = Record<string, { mesh: BackdropData['mesh']; texture: ArrayBuffer | null }>;
@@ -28,6 +38,8 @@ export interface ControllerHost {
   placeMarker(kind: MarkerKind, at: { x: number; y: number; z: number }): void;
   erase(selection: NonNullable<Selection>): void;
 }
+
+const PIECE_TURN: Record<string, number> = { '-z': 0, '+x': Math.PI / 2, '+z': Math.PI, '-x': (3 * Math.PI) / 2 };
 
 const GRID = 1;
 const MARKER_GRID = 0.5;
@@ -79,6 +91,8 @@ export class SceneController {
   private character: CharacterTemplate | null = null;
   private atlasTextures = new Map<string, THREE.Texture>();
   private faceMaterials = new Map<string, THREE.MeshStandardMaterial>();
+  private pieces = new Map<string, { data: PieceData; geometry: THREE.BufferGeometry }>();
+  private pieceMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private lastLevel: Level | null = null;
   private selection: Selection = null;
   private hover: Selection = null;
@@ -211,16 +225,66 @@ export class SceneController {
   setAtlases(data: AtlasData | null) {
     for (const material of this.faceMaterials.values()) material.dispose();
     this.faceMaterials.clear();
+    for (const material of this.pieceMaterials.values()) material.dispose();
+    this.pieceMaterials.clear();
     for (const texture of this.atlasTextures.values()) texture.dispose();
     this.atlasTextures.clear();
     for (const [name, buffer] of Object.entries(data ?? {})) {
       const texture = this.decodeTexture(buffer);
       if (texture) this.atlasTextures.set(name, texture);
     }
+    this.rebuildBlocks();
+  }
+
+  /** Chunks of the game's own map meshes, placed as blocks. Pieces draw as plain blocks without them. */
+  setPieces(data: PieceData[] | null) {
+    for (const entry of this.pieces.values()) entry.geometry.dispose();
+    this.pieces.clear();
+    for (const piece of data ?? []) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(piece.positions, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(piece.normals, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(piece.uvs, 2));
+      geometry.setIndex(piece.indices);
+      this.pieces.set(piece.id, { data: piece, geometry });
+    }
+    this.rebuildBlocks();
+  }
+
+  private rebuildBlocks() {
     for (const entry of this.blocks.values()) this.disposeObject(entry.object);
     this.blocks.clear();
     if (this.lastLevel) this.syncBlocks(this.lastLevel);
     this.requestRender();
+  }
+
+  private pieceMaterial(atlas: string): THREE.MeshStandardMaterial | null {
+    const texture = this.atlasTextures.get(atlas);
+    if (!texture) return null;
+    let material = this.pieceMaterials.get(atlas);
+    if (!material) {
+      material = new THREE.MeshStandardMaterial({ map: texture, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+      liftGameArt(material, texture, 0.38);
+      this.pieceMaterials.set(atlas, material);
+    }
+    return material;
+  }
+
+  private buildPiece(b: Block): THREE.Mesh | null {
+    const piece = b.piece ? this.pieces.get(b.piece) : undefined;
+    const material = piece && this.pieceMaterial(piece.data.atlas);
+    if (!piece || !material) return null;
+    const [nw, nh, nd] = piece.data.size;
+    const turned = b.dir === '+x' || b.dir === '-x';
+    const mesh = new THREE.Mesh(piece.geometry, material);
+    mesh.scale.set((turned ? b.d : b.w) / nw, b.h / nh, (turned ? b.w : b.d) / nd);
+    mesh.rotation.y = PIECE_TURN[b.dir];
+    mesh.position.set(b.x, b.y, b.z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.blockId = b.id;
+    mesh.userData.shared = true;
+    return mesh;
   }
 
   private faceMaterial(mat: number, top: boolean): THREE.MeshStandardMaterial | null {
@@ -410,6 +474,8 @@ export class SceneController {
   }
 
   private buildBlock(b: Block): THREE.Mesh {
+    const piece = b.kind === 'piece' ? this.buildPiece(b) : null;
+    if (piece) return piece;
     const material = MATERIALS[b.mat] ?? MATERIALS[0];
     const topMaterial = this.faceMaterial(b.mat, true);
     const sideMaterial = this.faceMaterial(b.mat, false);
@@ -465,7 +531,7 @@ export class SceneController {
     const seen = new Set<string>();
     for (const b of level.blocks) {
       seen.add(b.id);
-      const sig = [b.kind, b.x, b.y, b.z, b.w, b.h, b.d, b.mat, b.kind === 'ramp' ? b.dir : ''].join('|');
+      const sig = [b.kind, b.x, b.y, b.z, b.w, b.h, b.d, b.mat, b.kind === 'box' ? '' : b.dir, b.piece ?? ''].join('|');
       const existing = this.blocks.get(b.id);
       if (existing?.sig === sig) continue;
       if (existing) this.disposeObject(existing.object);
@@ -533,6 +599,9 @@ export class SceneController {
       let lines: THREE.LineSegments;
       if (sel.type === 'block') {
         lines = new THREE.LineSegments(new THREE.EdgesGeometry((entry.object as THREE.Mesh).geometry, 25));
+        lines.position.copy(entry.object.position);
+        lines.rotation.copy(entry.object.rotation);
+        lines.scale.copy(entry.object.scale);
       } else {
         const box = new THREE.Box3().setFromObject(entry.object).expandByScalar(0.12);
         const size = box.getSize(new THREE.Vector3());
@@ -595,6 +664,27 @@ export class SceneController {
   private planePoint(y: number) {
     const point = new THREE.Vector3();
     return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), point) ? point : null;
+  }
+
+  /** The piece block the cursor would place: the brush's piece at its native size. */
+  private pieceSpec(surface: Surface): Omit<Block, 'id'> | null {
+    const brush = this.host.getBrush();
+    const piece = this.pieces.get(brush.piece ?? '') ?? this.pieces.values().next().value;
+    if (!piece) return null;
+    const [nw, nh, nd] = piece.data.size;
+    const turned = brush.dir === '+x' || brush.dir === '-x';
+    return {
+      kind: 'piece',
+      piece: piece.data.id,
+      x: clampCoord(snap(surface.point.x, GRID)),
+      y: this.baseHeight(surface),
+      z: clampCoord(snap(surface.point.z, GRID)),
+      w: round3(turned ? nd : nw),
+      h: round3(nh),
+      d: round3(turned ? nw : nd),
+      mat: 0,
+      dir: brush.dir,
+    };
   }
 
   /** Base height for a new block placed where the cursor is. */
@@ -662,6 +752,12 @@ export class SceneController {
     const surface = this.pickSurface();
     if (!surface) return;
     this.claim(e);
+
+    if (tool === 'piece') {
+      const spec = this.pieceSpec(surface);
+      if (spec) this.host.placeBlock(spec);
+      return;
+    }
 
     if (tool === 'box' || tool === 'ramp') {
       this.drag = {
@@ -751,6 +847,14 @@ export class SceneController {
         this.refreshHighlight();
         this.requestRender();
       }
+      return;
+    }
+    if (tool === 'piece') {
+      const surface = this.pickSurface();
+      const spec = surface && this.pieceSpec(surface);
+      if (spec) this.placeGhost(spec.x, spec.y, spec.z, spec.w, spec.h, spec.d);
+      else this.ghost.visible = false;
+      this.requestRender();
       return;
     }
     if (tool === 'box' || tool === 'ramp') {

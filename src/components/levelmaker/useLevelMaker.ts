@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../services/api';
-import { clampCoord, findProblems, newId, ridersOf } from './ops';
+import { DIRS, clampCoord, findProblems, newId, ridersOf, turnPatch } from './ops';
 import { createLevel, type PresetId } from './presets';
-import type { Block, Brush, Dir, Level, Marker, MarkerKind, Selection, ThemeId, Tool, Team } from './types';
+import type { Block, Brush, Level, Marker, MarkerKind, Selection, ThemeId, Tool, Team } from './types';
 
 const STORAGE_KEY = 'bombstation.level.v1';
 const HISTORY_LIMIT = 100;
-const DIRS: Dir[] = ['-z', '+x', '+z', '-x'];
 
 interface History {
   past: Level[];
@@ -16,6 +15,7 @@ interface History {
 
 interface Options {
   modsPath: string;
+  gameDir: string;
   notify: (message: string) => void;
 }
 
@@ -38,11 +38,11 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function useLevelMaker({ modsPath, notify }: Options) {
+export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   const [history, setHistory] = useState<History>(() => ({ past: [], present: loadSaved(), future: [] }));
   const [tool, setToolState] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
-  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z' });
+  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z', piece: null });
   const [installing, setInstalling] = useState(false);
   const [frameToken, setFrameToken] = useState(0);
 
@@ -112,7 +112,8 @@ export function useLevelMaker({ modsPath, notify }: Options) {
     (spec: Omit<Block, 'id'>) => {
       const block: Block = { ...spec, id: newId() };
       commit((l) => ({ ...l, blocks: [...l.blocks, block] }));
-      setSelection({ type: 'block', id: block.id });
+      // Keep the piece list open so several pieces can be placed in a row.
+      if (block.kind !== 'piece') setSelection({ type: 'block', id: block.id });
     },
     [commit],
   );
@@ -213,8 +214,8 @@ export function useLevelMaker({ modsPath, notify }: Options) {
   const rotateSelected = useCallback(() => {
     if (selection?.type !== 'block') return;
     const block = level.blocks.find((b) => b.id === selection.id);
-    if (block?.kind !== 'ramp') return;
-    patchBlock(block.id, { dir: DIRS[(DIRS.indexOf(block.dir) + 1) % DIRS.length] });
+    if (!block || block.kind === 'box') return;
+    patchBlock(block.id, turnPatch(block, DIRS[(DIRS.indexOf(block.dir) + 1) % DIRS.length]));
   }, [selection, level, patchBlock]);
 
   const setName = useCallback((name: string) => commit((l) => ({ ...l, name })), [commit]);
@@ -234,14 +235,14 @@ export function useLevelMaker({ modsPath, notify }: Options) {
   const install = useCallback(async () => {
     setInstalling(true);
     try {
-      const res = await api.exportLevel(level, modsPath);
+      const res = await api.exportLevel(level, modsPath, gameDir);
       notifyRef.current(`Installed ${res.name}. Restart the game to play it`);
     } catch (err) {
       notifyRef.current(errorMessage(err));
     } finally {
       setInstalling(false);
     }
-  }, [level, modsPath]);
+  }, [level, modsPath, gameDir]);
 
   return {
     level,

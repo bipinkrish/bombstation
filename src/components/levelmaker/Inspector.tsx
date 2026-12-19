@@ -1,6 +1,8 @@
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, MousePointer2, Trash2, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, MousePointer2, RotateCw, Trash2, type LucideIcon } from 'lucide-react';
 import { NumberField } from './NumberField';
 import { MATERIALS, TEAM_COLORS } from './palette';
+import { DIRS, turnPatch } from './ops';
+import type { GamePiece } from '../../services/api';
 import type { Block, Brush, Dir, Level, Marker, Selection, Team, Tool } from './types';
 
 interface InspectorProps {
@@ -8,6 +10,7 @@ interface InspectorProps {
   tool: Tool;
   brush: Brush;
   selection: Selection;
+  pieces: GamePiece[];
   onBrush: (brush: Brush) => void;
   onPatchBlock: (id: string, patch: Partial<Block>) => void;
   onPatchMarker: (id: string, patch: Partial<Marker>) => void;
@@ -61,6 +64,38 @@ function Directions({ value, onChange }: { value: Dir; onChange: (dir: Dir) => v
   );
 }
 
+function Turn({ value, onChange }: { value: Dir; onChange: (dir: Dir) => void }) {
+  return (
+    <button
+      className="macos-btn lm-turn"
+      onClick={() => onChange(DIRS[(DIRS.indexOf(value) + 1) % DIRS.length])}
+      title="Turn (Q)"
+    >
+      <RotateCw size={14} />
+      <span>Turn</span>
+    </button>
+  );
+}
+
+function PieceList({ pieces, value, onChange }: { pieces: GamePiece[]; value: string | null; onChange: (id: string) => void }) {
+  const current = value ?? pieces[0]?.id;
+  return (
+    <div className="lm-pieces" role="radiogroup" aria-label="Game block">
+      {pieces.map((p) => (
+        <button
+          key={p.id}
+          role="radio"
+          aria-checked={current === p.id}
+          className={`lm-piece ${current === p.id ? 'active' : ''}`}
+          onClick={() => onChange(p.id)}
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Actions({ onDuplicate, onDelete }: { onDuplicate: () => void; onDelete: () => void }) {
   return (
     <div className="lm-actions">
@@ -92,6 +127,7 @@ export function Inspector({
   tool,
   brush,
   selection,
+  pieces,
   onBrush,
   onPatchBlock,
   onPatchMarker,
@@ -105,7 +141,7 @@ export function Inspector({
     return (
       <aside className="lm-inspector" aria-label="Properties">
         <div className="lm-inspector-head">
-          <h3>{block.kind === 'ramp' ? 'Ramp' : 'Block'}</h3>
+          <h3>{block.kind === 'ramp' ? 'Ramp' : block.kind === 'piece' ? (pieces.find((p) => p.id === block.piece)?.label ?? 'Game block') : 'Block'}</h3>
           <Actions onDuplicate={onDuplicate} onDelete={onDelete} />
         </div>
         <div className="lm-grid3">
@@ -116,8 +152,9 @@ export function Inspector({
           <NumberField label="H" value={block.h} min={0.5} step={0.5} onChange={(h) => onPatchBlock(block.id, { h })} />
           <NumberField label="D" value={block.d} min={1} step={1} onChange={(d) => onPatchBlock(block.id, { d })} />
         </div>
-        <Materials value={block.mat} onChange={(mat) => onPatchBlock(block.id, { mat })} />
+        {block.kind !== 'piece' && <Materials value={block.mat} onChange={(mat) => onPatchBlock(block.id, { mat })} />}
         {block.kind === 'ramp' && <Directions value={block.dir} onChange={(dir) => onPatchBlock(block.id, { dir })} />}
+        {block.kind === 'piece' && <Turn value={block.dir} onChange={(dir) => onPatchBlock(block.id, turnPatch(block, dir))} />}
       </aside>
     );
   }
@@ -167,6 +204,18 @@ export function Inspector({
         </div>
         <Materials value={brush.mat} onChange={(mat) => onBrush({ ...brush, mat })} />
         {tool === 'ramp' && <Directions value={brush.dir} onChange={(dir) => onBrush({ ...brush, dir })} />}
+      </aside>
+    );
+  }
+
+  if (tool === 'piece') {
+    return (
+      <aside className="lm-inspector" aria-label="Properties">
+        <div className="lm-inspector-head">
+          <h3>Game block</h3>
+        </div>
+        <PieceList pieces={pieces} value={brush.piece} onChange={(piece) => onBrush({ ...brush, piece })} />
+        <Turn value={brush.dir} onChange={(dir) => onBrush({ ...brush, dir })} />
       </aside>
     );
   }

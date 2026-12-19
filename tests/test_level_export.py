@@ -11,6 +11,7 @@ from studio.level_export import (
     build_level,
     export_level,
     tile_triangle,
+    piece_triangles,
     MATERIAL_SPEC,
     ATLASES,
 )
@@ -50,6 +51,52 @@ def tri_area(tri):
     v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
     n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
     return n, math.sqrt(sum(x * x for x in n)) / 2
+
+
+class FakeAssets:
+    PIECE = {
+        "id": "the_pad_level:0",
+        "atlas": "the_pad_level_color",
+        "size": [2.0, 1.0, 4.0],
+        "positions": [-1, 0, -2, 1, 0, -2, 1, 0, 2, -1, 0, 2, -1, 1, -2, 1, 1, -2],
+        "uvs": [0.1, 0.1, 0.2, 0.1, 0.2, 0.3, 0.1, 0.3, 0.1, 0.1, 0.2, 0.1],
+        "indices": [0, 1, 2, 0, 2, 3, 0, 1, 5],
+    }
+
+    def piece(self, piece_id):
+        return self.PIECE if piece_id == self.PIECE["id"] else None
+
+
+class PieceTest(unittest.TestCase):
+    BLOCK = {"kind": "piece", "piece": "the_pad_level:0", "x": 10, "y": 2, "z": -3, "w": 4, "h": 3, "d": 2, "dir": "+z"}
+
+    def test_stretches_and_moves_into_place(self):
+        tris = piece_triangles(self.BLOCK, FakeAssets.PIECE)
+        xs = [p[0] for tri, _ in tris for p in tri]
+        ys = [p[1] for tri, _ in tris for p in tri]
+        zs = [p[2] for tri, _ in tris for p in tri]
+        self.assertAlmostEqual(min(xs), 8)
+        self.assertAlmostEqual(max(xs), 12)
+        self.assertAlmostEqual(min(ys), 2)
+        self.assertAlmostEqual(max(ys), 5)
+        self.assertAlmostEqual(min(zs), -4)
+        self.assertAlmostEqual(max(zs), -2)
+
+    def test_quarter_turn_swaps_the_footprint(self):
+        block = {**self.BLOCK, "dir": "+x", "w": 4, "d": 2}
+        tris = piece_triangles(block, FakeAssets.PIECE)
+        xs = [p[0] for tri, _ in tris for p in tri]
+        zs = [p[2] for tri, _ in tris for p in tri]
+        self.assertAlmostEqual(max(xs) - min(xs), 4)
+        self.assertAlmostEqual(max(zs) - min(zs), 2)
+
+    def test_export_uses_the_games_texture_and_needs_assets(self):
+        level = {**LEVEL, "blocks": [self.BLOCK]}
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(LevelError):
+                export_level(level, Path(tmp))
+            result = export_level(level, Path(tmp), FakeAssets())
+            self.assertIn("the_pad_level_color", Path(result["path"]).read_text())
 
 
 class TextureTilingTest(unittest.TestCase):

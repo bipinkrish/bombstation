@@ -1,11 +1,19 @@
 import { blockSurfaceAt } from './geometry';
-import type { Block, Level, Marker } from './types';
+import type { Block, Dir, Level, Marker } from './types';
 
 let counter = 0;
 export const newId = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 export const snap = (value: number, step: number) => Math.round(value / step) * step;
 export const round3 = (value: number) => Math.round(value * 1000) / 1000;
+
+export const DIRS: Dir[] = ['-z', '+x', '+z', '-x'];
+
+/** Turning a piece a quarter turn swaps its footprint. */
+export function turnPatch(block: Block, dir: Dir): Partial<Block> {
+  const quarter = (DIRS.indexOf(dir) - DIRS.indexOf(block.dir) + 4) % 2 === 1;
+  return quarter ? { dir, w: block.d, d: block.w } : { dir };
+}
 
 export const LIMIT = 60;
 export const clampCoord = (value: number) => Math.max(-LIMIT, Math.min(LIMIT, value));

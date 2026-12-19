@@ -124,6 +124,14 @@ export interface GameCharacter {
   mask: string | null;
 }
 
+export interface GamePiece extends GameMesh {
+  id: string;
+  label: string;
+  atlas: string;
+  /** Native width, height and depth. */
+  size: [number, number, number];
+}
+
 export interface GameMesh {
   positions: number[];
   normals: number[];
@@ -337,6 +345,10 @@ export const api = {
     return res.ok ? res.arrayBuffer() : null;
   },
 
+  async getGamePieces(dir: string): Promise<GamePiece[]> {
+    return request(`/api/game/pieces?dir=${encodeURIComponent(dir)}`);
+  },
+
   async getGameProps(dir: string): Promise<Record<string, { mesh: GameMesh; texture: string | null }>> {
     return request(`/api/game/props?dir=${encodeURIComponent(dir)}`);
   },
@@ -346,8 +358,8 @@ export const api = {
     return res.ok ? res.arrayBuffer() : null;
   },
 
-  async exportLevel(level: unknown, target: string): Promise<LevelExportResult> {
-    return postJson('/api/level/export', { level, target });
+  async exportLevel(level: unknown, target: string, gameDir = ''): Promise<LevelExportResult> {
+    return postJson('/api/level/export', { level, target, gameDir });
   },
 
   async getMcpStatus(): Promise<McpStatusResponse> {

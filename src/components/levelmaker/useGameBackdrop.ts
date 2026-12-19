@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type GameStatus } from '../../services/api';
+import { api, type GamePiece, type GameStatus } from '../../services/api';
 import type { CharacterData } from './character';
 import { ATLAS_NAMES } from './palette';
 import type { AtlasData, BackdropData, PropsData } from './sceneController';
@@ -28,6 +28,7 @@ export function useGameBackdrop() {
   const [backdrop, setBackdrop] = useState<BackdropData | null>(null);
   const [props, setProps] = useState<PropsData | null>(null);
   const [character, setCharacter] = useState<CharacterData | null>(null);
+  const [pieces, setPieces] = useState<GamePiece[] | null>(null);
   const [atlases, setAtlases] = useState<AtlasData | null>(null);
   const [loading, setLoading] = useState(false);
   const request = useRef(0);
@@ -107,22 +108,38 @@ export function useGameBackdrop() {
 
   useEffect(() => {
     if (!status?.found) {
+      setPieces(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getGamePieces(dir)
+      .then((list) => !cancelled && setPieces(list.length > 0 ? list : null))
+      .catch(() => !cancelled && setPieces(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [dir, status]);
+
+  useEffect(() => {
+    if (!status?.found) {
       setAtlases(null);
       return;
     }
     let cancelled = false;
-    Promise.all(ATLAS_NAMES.map(async (name) => [name, await api.getGameAtlas(dir, name)] as const))
+    const names = [...new Set([...ATLAS_NAMES, ...(pieces ?? []).map((p) => p.atlas)])];
+    Promise.all(names.map(async (name) => [name, await api.getGameAtlas(dir, name)] as const))
       .then((entries) => {
         if (cancelled) return;
         const found: AtlasData = {};
         for (const [name, data] of entries) if (data) found[name] = data;
-        setAtlases(Object.keys(found).length === ATLAS_NAMES.length ? found : null);
+        setAtlases(Object.keys(found).length > 0 ? found : null);
       })
       .catch(() => !cancelled && setAtlases(null));
     return () => {
       cancelled = true;
     };
-  }, [dir, status]);
+  }, [dir, status, pieces]);
 
   useEffect(() => {
     const name = status?.characters.includes(CHARACTER) ? CHARACTER : status?.characters[0];
@@ -173,5 +190,5 @@ export function useGameBackdrop() {
 
   const refresh = useCallback(() => check(dir), [check, dir]);
 
-  return { dir, mapId, status, error, backdrop, props, character, atlases, loading, chooseDir, chooseMap, refresh };
+  return { dir, mapId, status, error, backdrop, props, character, atlases, pieces, loading, chooseDir, chooseMap, refresh };
 }

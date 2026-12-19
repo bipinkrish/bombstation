@@ -277,3 +277,22 @@
   box-shadow: var(--clay-raised);
   color: #ffffff;
 }
+
+.lm-pieces { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+
+.lm-piece {
+  --clay-color: var(--clay-slate);
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: var(--clay-color);
+  box-shadow: var(--clay-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lm-piece.active { --clay-color: var(--clay-purple); }
+.lm-turn { align-self: flex-start; }
