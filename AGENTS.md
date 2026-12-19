@@ -72,7 +72,7 @@ Reference for coding agents working on BombSquad, Ballistica, plugins, custom se
 Source: https://gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb ("LLM UI Smells").
 Rule: if a design choice only exists to look designed, delete it. Every pixel must orient the user, show state, or reduce friction.
 
-**Naming:** the product is **BombStation** (never "BombStation Studio"). Use one name per concept everywhere. The mod editor is **Mod Maker**.
+**Naming:** the product is **BombStation** (never "BombStation Studio"). Use one name per concept everywhere. Navigation has two groups: **Mods** (sub-tabs Plugins, Code, Levels, AI) and **Server** (Console, Settings). Code is the mod editor, Levels is the level designer. New pages go into an existing group, not the sidebar.
 
 **Never:**
 - Eyebrows: tiny uppercase/tracked/monospace labels above headings or cards (`WORKSPACE`, `// STATUS`). Section names are plain text or absent.

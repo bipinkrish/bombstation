@@ -1,0 +1,247 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  Focus,
+  Loader2,
+  Moon,
+  Redo2,
+  Sun,
+  Sunset,
+  Undo2,
+  type LucideIcon,
+} from 'lucide-react';
+import { Inspector } from './Inspector';
+import { TOOLS, Toolbar } from './Toolbar';
+import { Viewport } from './Viewport';
+import { PRESETS } from './presets';
+import { THEMES } from './palette';
+import { useLevelMaker } from './useLevelMaker';
+import type { ThemeId } from './types';
+import './LevelMaker.css';
+
+interface LevelMakerProps {
+  modsPath: string;
+  active: boolean;
+  showToast: (message: string) => void;
+}
+
+const THEME_ICONS: Record<ThemeId, LucideIcon> = { day: Sun, sunset: Sunset, night: Moon };
+
+function isTyping(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT');
+}
+
+export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
+  const maker = useLevelMaker({ modsPath, notify: showToast });
+  const { level, problems } = maker;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const keys = useRef(maker);
+  keys.current = maker;
+
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTyping(e.target)) return;
+      const m = keys.current;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      if (mod && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) m.redo();
+        else m.undo();
+      } else if (mod && key === 'y') {
+        e.preventDefault();
+        m.redo();
+      } else if (mod && key === 'd') {
+        e.preventDefault();
+        m.duplicateSelected();
+      } else if (mod || e.altKey) {
+        return;
+      } else if (key === 'delete' || key === 'backspace') {
+        m.deleteSelected();
+      } else if (key === 'escape') {
+        m.setTool('select');
+        m.setSelection(null);
+      } else if (key === 'q') {
+        m.rotateSelected();
+      } else if (key === 'home') {
+        m.frame();
+      } else if (key.startsWith('arrow')) {
+        e.preventDefault();
+        const step = e.shiftKey ? 0.5 : 1;
+        if (key === 'arrowleft') m.nudgeSelected(-step, 0, 0);
+        if (key === 'arrowright') m.nudgeSelected(step, 0, 0);
+        if (key === 'arrowup') m.nudgeSelected(0, 0, -step);
+        if (key === 'arrowdown') m.nudgeSelected(0, 0, step);
+      } else if (key === 'pageup' || key === 'pagedown') {
+        e.preventDefault();
+        m.nudgeSelected(0, key === 'pageup' ? 0.5 : -0.5, 0);
+      } else {
+        const tool = TOOLS.find((t) => t.key.toLowerCase() === key);
+        if (tool) m.setTool(tool.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [active]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
+    };
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [menuOpen]);
+
+  return (
+    <div className="lm-root">
+      <Toolbar tool={maker.tool} onChange={maker.setTool} />
+
+      <section className="lm-main">
+        <div className="lm-bar">
+          <input
+            className="macos-input lm-name"
+            value={level.name}
+            onChange={(e) => maker.setName(e.target.value)}
+            onKeyDown={(e) => e.stopPropagation()}
+            maxLength={60}
+            spellCheck={false}
+            aria-label="Level name"
+          />
+
+          <div className="segmented-control" role="radiogroup" aria-label="Time of day">
+            {(Object.keys(THEMES) as ThemeId[]).map((id) => {
+              const Icon = THEME_ICONS[id];
+              return (
+                <button
+                  key={id}
+                  role="radio"
+                  aria-checked={level.theme === id}
+                  className={`segmented-tab ${level.theme === id ? 'active' : ''}`}
+                  onClick={() => maker.setTheme(id)}
+                  title={THEMES[id].label}
+                  aria-label={THEMES[id].label}
+                >
+                  <Icon size={15} />
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="lm-bar-actions">
+            <button className="macos-icon-btn" onClick={maker.undo} disabled={!maker.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
+              <Undo2 size={15} />
+            </button>
+            <button className="macos-icon-btn" onClick={maker.redo} disabled={!maker.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+              <Redo2 size={15} />
+            </button>
+            <button className="macos-icon-btn" onClick={maker.frame} title="Frame level (Home)" aria-label="Frame level">
+              <Focus size={15} />
+            </button>
+
+            <div className="lm-menu" ref={menuRef}>
+              <button
+                className="macos-icon-btn"
+                onClick={() => setMenuOpen((open) => !open)}
+                title="New level"
+                aria-label="New level"
+                aria-expanded={menuOpen}
+              >
+                <FilePlus2 size={15} />
+              </button>
+              {menuOpen && (
+                <div className="lm-menu-list" role="menu">
+                  {PRESETS.map(({ id, label }) => (
+                    <button
+                      key={id}
+                      role="menuitem"
+                      onClick={() => {
+                        maker.startLevel(id);
+                        setMenuOpen(false);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              className="macos-btn macos-btn-primary"
+              onClick={() => void maker.install()}
+              disabled={!maker.canInstall}
+              title="Install into the mods folder"
+            >
+              {maker.installing ? <Loader2 size={14} className="mm-spin" /> : <Download size={14} />}
+              <span>Install</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="lm-view">
+          <Viewport
+            level={level}
+            tool={maker.tool}
+            brush={maker.brush}
+            selection={maker.selection}
+            frameToken={maker.frameToken}
+            host={{
+              select: maker.setSelection,
+              checkpoint: maker.checkpoint,
+              update: maker.update,
+              placeBlock: maker.placeBlock,
+              placeMarker: maker.placeMarker,
+              erase: maker.erase,
+            }}
+          />
+        </div>
+
+        <div className="lm-status">
+          {problems.length === 0 ? (
+            <CheckCircle2 size={16} className="lm-ok" aria-label="No problems" />
+          ) : (
+            <button
+              className="macos-badge warning lm-problems-toggle"
+              onClick={() => setProblemsOpen((open) => !open)}
+              aria-expanded={problemsOpen}
+            >
+              <AlertTriangle size={12} />
+              {problems.length} {problems.length === 1 ? 'problem' : 'problems'}
+            </button>
+          )}
+          {problemsOpen && problems.length > 0 && (
+            <ul className="lm-problems">
+              {problems.map((p) => (
+                <li key={p.message} className={p.severity}>
+                  {p.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+
+      <Inspector
+        level={level}
+        tool={maker.tool}
+        brush={maker.brush}
+        selection={maker.selection}
+        onBrush={maker.setBrush}
+        onPatchBlock={maker.patchBlock}
+        onPatchMarker={maker.patchMarker}
+        onDuplicate={maker.duplicateSelected}
+        onDelete={maker.deleteSelected}
+      />
+    </div>
+  );
+}

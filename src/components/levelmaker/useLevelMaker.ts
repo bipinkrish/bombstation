@@ -1,0 +1,279 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../../services/api';
+import { clampCoord, findProblems, newId, ridersOf } from './ops';
+import { createLevel, type PresetId } from './presets';
+import type { Block, Brush, Dir, Level, Marker, MarkerKind, Selection, ThemeId, Tool, Team } from './types';
+
+const STORAGE_KEY = 'bombstation.level.v1';
+const HISTORY_LIMIT = 100;
+const DIRS: Dir[] = ['-z', '+x', '+z', '-x'];
+
+interface History {
+  past: Level[];
+  present: Level;
+  future: Level[];
+}
+
+interface Options {
+  modsPath: string;
+  notify: (message: string) => void;
+}
+
+function loadSaved(): Level {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Level;
+      if (Array.isArray(parsed.blocks) && Array.isArray(parsed.markers) && typeof parsed.name === 'string') {
+        return parsed;
+      }
+    }
+  } catch {
+    // Fall through to a fresh level.
+  }
+  return createLevel('arena');
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export function useLevelMaker({ modsPath, notify }: Options) {
+  const [history, setHistory] = useState<History>(() => ({ past: [], present: loadSaved(), future: [] }));
+  const [tool, setToolState] = useState<Tool>('select');
+  const [selection, setSelection] = useState<Selection>(null);
+  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z' });
+  const [installing, setInstalling] = useState(false);
+  const [frameToken, setFrameToken] = useState(0);
+
+  const level = history.present;
+  const pendingCheckpoint = useRef(false);
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(level));
+    } catch {
+      // Storage full or unavailable; the level just won't survive a reload.
+    }
+  }, [level]);
+
+  const problems = useMemo(() => findProblems(level), [level]);
+  const canInstall = !installing && !problems.some((p) => p.severity === 'error');
+
+  /** Apply a change as one undo step. */
+  const commit = useCallback((fn: (level: Level) => Level) => {
+    pendingCheckpoint.current = false;
+    setHistory((h) => {
+      const next = fn(h.present);
+      if (next === h.present) return h;
+      return { past: [...h.past.slice(-(HISTORY_LIMIT - 1)), h.present], present: next, future: [] };
+    });
+  }, []);
+
+  /** Apply a change that belongs to a gesture started with checkpoint(). */
+  const update = useCallback((fn: (level: Level) => Level) => {
+    const record = pendingCheckpoint.current;
+    pendingCheckpoint.current = false;
+    setHistory((h) => ({
+      past: record ? [...h.past.slice(-(HISTORY_LIMIT - 1)), h.present] : h.past,
+      future: record ? [] : h.future,
+      present: fn(h.present),
+    }));
+  }, []);
+
+  const checkpoint = useCallback(() => {
+    pendingCheckpoint.current = true;
+  }, []);
+
+  const undo = useCallback(() => {
+    setHistory((h) => {
+      const previous = h.past[h.past.length - 1];
+      if (!previous) return h;
+      return { past: h.past.slice(0, -1), present: previous, future: [h.present, ...h.future] };
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    setHistory((h) => {
+      const next = h.future[0];
+      if (!next) return h;
+      return { past: [...h.past, h.present], present: next, future: h.future.slice(1) };
+    });
+  }, []);
+
+  const setTool = useCallback((next: Tool) => {
+    setToolState(next);
+    if (next !== 'select') setSelection(null);
+  }, []);
+
+  const placeBlock = useCallback(
+    (spec: Omit<Block, 'id'>) => {
+      const block: Block = { ...spec, id: newId() };
+      commit((l) => ({ ...l, blocks: [...l.blocks, block] }));
+      setSelection({ type: 'block', id: block.id });
+    },
+    [commit],
+  );
+
+  const placeMarker = useCallback(
+    (kind: MarkerKind, at: { x: number; y: number; z: number }) => {
+      let team: Team = null;
+      if (kind === 'flag') {
+        const taken = new Set(level.markers.filter((m) => m.kind === 'flag').map((m) => m.team));
+        team = !taken.has('blue') ? 'blue' : !taken.has('red') ? 'red' : 'center';
+      }
+      const marker: Marker = { id: newId(), kind, team, ...at };
+      commit((l) => ({ ...l, markers: [...l.markers, marker] }));
+      setSelection({ type: 'marker', id: marker.id });
+    },
+    [commit, level.markers],
+  );
+
+  const erase = useCallback(
+    (target: NonNullable<Selection>) => {
+      commit((l) =>
+        target.type === 'block'
+          ? { ...l, blocks: l.blocks.filter((b) => b.id !== target.id) }
+          : { ...l, markers: l.markers.filter((m) => m.id !== target.id) },
+      );
+      setSelection((current) => (current?.id === target.id ? null : current));
+    },
+    [commit],
+  );
+
+  const patchBlock = useCallback(
+    (id: string, patch: Partial<Block>) => {
+      commit((l) => ({ ...l, blocks: l.blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)) }));
+    },
+    [commit],
+  );
+
+  const patchMarker = useCallback(
+    (id: string, patch: Partial<Marker>) => {
+      commit((l) => ({ ...l, markers: l.markers.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
+    },
+    [commit],
+  );
+
+  const deleteSelected = useCallback(() => {
+    if (selection) erase(selection);
+  }, [selection, erase]);
+
+  const duplicateSelected = useCallback(() => {
+    if (!selection) return;
+    if (selection.type === 'block') {
+      const source = level.blocks.find((b) => b.id === selection.id);
+      if (!source) return;
+      const copy: Block = { ...source, id: newId(), x: clampCoord(source.x + 1), z: clampCoord(source.z + 1) };
+      commit((l) => ({ ...l, blocks: [...l.blocks, copy] }));
+      setSelection({ type: 'block', id: copy.id });
+    } else {
+      const source = level.markers.find((m) => m.id === selection.id);
+      if (!source) return;
+      const copy: Marker = { ...source, id: newId(), x: clampCoord(source.x + 1) };
+      commit((l) => ({ ...l, markers: [...l.markers, copy] }));
+      setSelection({ type: 'marker', id: copy.id });
+    }
+  }, [selection, level, commit]);
+
+  const nudgeSelected = useCallback(
+    (dx: number, dy: number, dz: number) => {
+      if (!selection) return;
+      if (selection.type === 'block') {
+        const block = level.blocks.find((b) => b.id === selection.id);
+        if (!block) return;
+        const riders = new Set(ridersOf(level, block).map((m) => m.id));
+        commit((l) => ({
+          ...l,
+          blocks: l.blocks.map((b) =>
+            b.id === block.id
+              ? { ...b, x: clampCoord(b.x + dx), y: Math.max(-20, b.y + dy), z: clampCoord(b.z + dz) }
+              : b,
+          ),
+          markers: l.markers.map((m) =>
+            riders.has(m.id) ? { ...m, x: m.x + dx, y: m.y + dy, z: m.z + dz } : m,
+          ),
+        }));
+      } else {
+        commit((l) => ({
+          ...l,
+          markers: l.markers.map((m) =>
+            m.id === selection.id
+              ? { ...m, x: clampCoord(m.x + dx), y: m.y + dy, z: clampCoord(m.z + dz) }
+              : m,
+          ),
+        }));
+      }
+    },
+    [selection, level, commit],
+  );
+
+  const rotateSelected = useCallback(() => {
+    if (selection?.type !== 'block') return;
+    const block = level.blocks.find((b) => b.id === selection.id);
+    if (block?.kind !== 'ramp') return;
+    patchBlock(block.id, { dir: DIRS[(DIRS.indexOf(block.dir) + 1) % DIRS.length] });
+  }, [selection, level, patchBlock]);
+
+  const setName = useCallback((name: string) => commit((l) => ({ ...l, name })), [commit]);
+  const setTheme = useCallback((theme: ThemeId) => commit((l) => ({ ...l, theme })), [commit]);
+
+  const startLevel = useCallback(
+    (preset: PresetId) => {
+      commit((l) => createLevel(preset, l.name));
+      setSelection(null);
+      setFrameToken((n) => n + 1);
+    },
+    [commit],
+  );
+
+  const frame = useCallback(() => setFrameToken((n) => n + 1), []);
+
+  const install = useCallback(async () => {
+    setInstalling(true);
+    try {
+      const res = await api.exportLevel(level, modsPath);
+      notifyRef.current(`Installed ${res.name}. Restart the game to play it`);
+    } catch (err) {
+      notifyRef.current(errorMessage(err));
+    } finally {
+      setInstalling(false);
+    }
+  }, [level, modsPath]);
+
+  return {
+    level,
+    tool,
+    selection,
+    brush,
+    problems,
+    canInstall,
+    installing,
+    frameToken,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    setTool,
+    setBrush,
+    setSelection,
+    checkpoint,
+    update,
+    placeBlock,
+    placeMarker,
+    erase,
+    patchBlock,
+    patchMarker,
+    deleteSelected,
+    duplicateSelected,
+    nudgeSelected,
+    rotateSelected,
+    setName,
+    setTheme,
+    startLevel,
+    frame,
+    undo,
+    redo,
+    install,
+  };
+}

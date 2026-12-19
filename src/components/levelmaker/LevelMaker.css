@@ -1,0 +1,233 @@
+/* Level Maker. Colors and materials come from styles/theme.css. */
+.lm-root {
+  display: flex;
+  height: 100%;
+  gap: 12px;
+  padding: 14px;
+}
+
+/* ---- Tool rail -------------------------------------------------------- */
+.lm-tools {
+  width: 52px;
+  flex-shrink: 0;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: flex-start;
+  background: var(--bg-input);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--clay-sunken);
+}
+
+.lm-tool-slot { display: flex; flex-direction: column; gap: 6px; }
+.lm-tool-divider { height: 1px; margin: 2px 6px; background: var(--border-subtle); }
+
+.lm-tool {
+  --clay-color: var(--clay-slate);
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color var(--trans-fast), color var(--trans-fast);
+}
+
+.lm-tool:hover:not(.active) { background-color: rgba(255, 255, 255, 0.08); color: var(--text-primary); }
+
+.lm-tool.active {
+  --clay-color: var(--clay-purple);
+  background: var(--clay-sheen), var(--clay-noise), var(--clay-color);
+  box-shadow: var(--clay-raised);
+  color: #ffffff;
+}
+
+/* ---- Centre column ----------------------------------------------------- */
+.lm-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lm-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lm-name { width: 220px; flex-shrink: 0; font-size: 15px; }
+
+.lm-bar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lm-view {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--clay-sunken);
+  overflow: hidden;
+  background: var(--bg-terminal);
+}
+
+.lm-canvas { position: absolute; inset: 0; touch-action: none; }
+
+.lm-status {
+  position: relative;
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+}
+
+.lm-ok { color: var(--accent-emerald); }
+
+.lm-problems {
+  position: absolute;
+  left: 0;
+  bottom: 30px;
+  min-width: 220px;
+  padding: 8px 12px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--clay-noise), var(--bg-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--stone-slab);
+  font-size: 13.5px;
+  z-index: 5;
+}
+
+.lm-problems li.error { color: var(--accent-rose); }
+.lm-problems li.warning { color: var(--accent-amber); }
+
+/* ---- New-level menu ------------------------------------------------------ */
+.lm-menu { position: relative; }
+
+.lm-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 140px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--clay-noise), var(--bg-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--stone-slab);
+  z-index: 20;
+}
+
+.lm-menu-list button {
+  padding: 7px 12px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lm-menu-list button:hover { background-color: rgba(255, 255, 255, 0.1); }
+
+/* ---- Inspector ------------------------------------------------------------- */
+.lm-inspector {
+  width: 232px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--clay-noise), var(--bg-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--stone-slab);
+}
+
+.lm-inspector-empty {
+  align-items: center;
+  color: var(--text-dim);
+  padding: 22px 14px;
+}
+
+.lm-inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.lm-inspector-head h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.lm-actions { display: flex; gap: 6px; }
+
+.lm-grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lm-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lm-field span { font-size: 12.5px; color: var(--text-muted); padding-left: 2px; }
+.lm-field .macos-input { padding: 5px 8px; font-size: 12.5px; width: 100%; }
+
+.lm-swatches { display: flex; gap: 8px; }
+
+.lm-swatch {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(to bottom, var(--top) 0 50%, var(--side) 50% 100%);
+  box-shadow: var(--clay-raised);
+  cursor: pointer;
+  transition: transform var(--trans-fast);
+}
+
+.lm-swatch:hover { transform: translateY(-1px); }
+.lm-swatch.active { outline: 2px solid var(--text-heading); outline-offset: 2px; }
+
+.lm-dirs, .lm-teams { display: flex; gap: 6px; }
+
+.lm-dir,
+.lm-team {
+  --clay-color: var(--clay-slate);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--clay-sheen), var(--clay-noise), var(--clay-color);
+  box-shadow: var(--clay-raised);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-size: 13px;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  transition: filter var(--trans-fast), transform var(--trans-fast);
+}
+
+.lm-dir { flex: 1; }
+.lm-dir:hover, .lm-team:hover { filter: brightness(1.12); }
+.lm-dir.active, .lm-team.active { --clay-color: var(--clay-purple); color: #ffffff; }
+.lm-dir:active, .lm-team:active { transform: translateY(2px); box-shadow: var(--clay-pressed); }
+
+.lm-team-dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.35); }

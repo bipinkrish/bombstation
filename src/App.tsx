@@ -7,7 +7,7 @@ import { ConfigStudio } from './components/ConfigStudio';
 import { PluginsManager } from './components/PluginsManager';
 import { ModMaker } from './components/modmaker/ModMaker';
 import type { OpenRequest } from './components/modmaker/types';
-import { SceneStudio } from './components/SceneStudio';
+import { LevelMaker } from './components/levelmaker/LevelMaker';
 import { McpHub } from './components/McpHub';
 import { api, ServerStatus, LogEntry } from './services/api';
 import './App.css';
@@ -18,7 +18,7 @@ interface Toast {
 }
 
 export function App() {
-  const [activeView, setActiveView] = useState<ViewId>('console');
+  const [activeView, setActiveView] = useState<ViewId>('plugins');
   const [lastView, setLastView] = useState<Record<GroupId, ViewId>>({
     server: 'console',
     mods: 'plugins',
@@ -41,6 +41,7 @@ export function App() {
   const [lastLogId, setLastLogId] = useState(0);
   const [makerRequest, setMakerRequest] = useState<OpenRequest | null>(null);
   const [makerVisited, setMakerVisited] = useState(false);
+  const [levelsVisited, setLevelsVisited] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const showToast = useCallback((message: string) => {
@@ -53,6 +54,7 @@ export function App() {
 
   const showView = (view: ViewId) => {
     if (view === 'code') setMakerVisited(true);
+    if (view === 'levels') setLevelsVisited(true);
     setActiveView(view);
     setLastView((prev) => ({ ...prev, [groupOf(view).id]: view }));
   };
@@ -205,17 +207,12 @@ export function App() {
             />
           )}
 
-          {activeView === 'levels' && (
-            <SceneStudio
-              onSendToMaker={() => {
-                showView('code');
-                showToast('Coordinates ready for your mod');
-              }}
-              showToast={showToast}
-            />
-          )}
-
           {activeView === 'ai' && <McpHub />}
+          {levelsVisited && (
+            <div className="tab-pane" hidden={activeView !== 'levels'}>
+              <LevelMaker modsPath={modsPath} active={activeView === 'levels'} showToast={showToast} />
+            </div>
+          )}
           {makerVisited && (
             <div className="tab-pane" hidden={activeView !== 'code'}>
               <ModMaker modsPath={modsPath} openRequest={makerRequest} showToast={showToast} />

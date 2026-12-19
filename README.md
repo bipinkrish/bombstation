@@ -2,9 +2,9 @@
 
 **BombStation** is an all-in-one desktop developer suite and modding toolkit for **BombSquad** and the **Ballistica** game engine. Built natively as a desktop application using **React 19, TypeScript, Three.js, Monaco Editor, and Tauri v2 (Rust)**, coupled with an integrated Python Ballistica engine.
 
-![Mod Maker](docs/images/mod-maker.png)
+![Level Maker](docs/images/level-maker.png)
 
-![Arena](docs/images/arena.png)
+![Code](docs/images/mod-maker.png)
 
 ---
 
@@ -14,17 +14,17 @@
 bombstation/
 ├── src/                         # React 19 + TypeScript + Vite Frontend
 │   ├── components/
-│   │   ├── Sidebar.tsx          # Navigation (Server, Settings, Plugins, Mod Maker, Arena, AI)
-│   │   ├── Header.tsx           # View title
+│   │   ├── Sidebar.tsx          # Two groups: Mods and Server
+│   │   ├── Header.tsx           # Group title and its sub-tabs
 │   │   ├── ServerOps.tsx        # Start/Stop, paths, console stream & command input
 │   │   ├── ConfigStudio.tsx     # Visual form & raw TOML config editor with presets
 │   │   ├── PluginsManager.tsx   # Plugin catalog & local mods directory installer
-│   │   ├── modmaker/            # Mod Maker: template picker, Monaco editor, live validation, Save & Export
-│   │   ├── SceneStudio.tsx      # Three.js 3D diorama with .bob/.cob binary parser
+│   │   ├── modmaker/            # Code tab: template picker, Monaco editor, live validation, Save & Export
+│   │   ├── levelmaker/          # Level Maker: block builder, 3D scene, inspector, install
 │   │   └── McpHub.tsx           # Ballistica MCP Hub status & tools
 │   ├── services/
-│   │   ├── api.ts               # Typed client for studio REST endpoints
-│   │   └── bobCobParser.ts      # TypeScript .bob / .cob ArrayBuffer binary decoder
+│   │   └── api.ts               # Typed client for studio REST endpoints
+│   ├── navigation.ts            # Groups and sub-tabs
 │   ├── App.tsx                  # Main layout & active tab state
 │   ├── App.css                  # Layout & shared components
 │   ├── styles/theme.css         # Clay theme tokens, fonts & material recipes
@@ -36,11 +36,13 @@ bombstation/
 │       ├── main.rs              # Tauri runner
 │       └── lib.rs               # App setup, Python backend lifecycle supervisor
 ├── studio/                      # Python backend engine (server, validator, process manager, assets)
-│   ├── asset_parser.py          # .bob and .cob binary parser & OBJ exporter
+│   ├── asset_parser.py          # .bob / .cob reader and writer (matches the engine's formats)
+│   ├── level_export.py          # Level Maker design -> map plugin + meshes
 │   ├── config_manager.py        # TOML config parser & generator
 │   ├── process_manager.py       # Thread-safe server process supervisor & REPL
 │   ├── server.py                # REST API endpoints & static server
 │   └── validator.py             # Python AST syntax & API 9 validator
+├── tests/                       # Python unit tests (python3 -m unittest)
 ├── scripts/
 │   └── build_export.py          # Mod build, validation, asset bundling & packaging pipeline
 ├── assets/models/               # Sample .bob and .cob 3D visual & collision meshes
@@ -81,7 +83,7 @@ open "src-tauri/target/release/bundle/macos/BombStation.app"
 - ⚡ **Server Console & Operations:** Start, Stop, and Restart dedicated Ballistica servers with real-time log streaming, severity filtering, and interactive stdin REPL.
 - ⚙️ **Config Studio:** Full visual form and raw TOML editor for all 25+ `config.toml` settings with 1-click presets (Classic FFA, 999 Players, LAN Tourney).
 - 🧩 **Plugin Manager:** 1-click install/uninstall for verified repository plugins and local custom mods directory scanning.
-- 💣 **Mod Maker:** Start from a template, edit in a bundled (offline) Monaco editor with live Ballistica API 9 validation, save straight to your mods folder (`Ctrl/⌘+S`) and export a distributable ZIP.
-- 🪐 **3D Arena:** Three.js diorama with drag-and-drop support for Ballistica `.bob` visual meshes and `.cob` collision hulls, node placement (Spawns, Flags, Powerups), and Python coordinate dictionary export.
+- 💣 **Code:** Start from a template, edit in a bundled (offline) Monaco editor with live Ballistica API 9 validation, save straight to your mods folder (`Ctrl/⌘+S`) and export a distributable ZIP. Repo plugins are listed too and install in one click.
+- 🗺️ **Level Maker:** Build a playable map in 3D: drag out blocks and ramps, drop spawns, flags, powerups and TNT, pick a material and time of day. **Install** writes a map plugin plus generated `.bob`/`.cob` meshes into your mods folder (`<mods>/meshes/`); restart the game to play it. Shortcuts: `V B R S F P T X` tools, `Q` rotate ramp, arrows nudge, `Ctrl+Z` undo, `Home` frame.
 - 📦 **Mod Build & Export Pipeline:** Automated CLI and in-app packaging of distribution ZIPs via `scripts/build_export.py`.
 - 🤖 **Ballistica MCP Hub:** Integrated inspection for local AI coding assistant integration.

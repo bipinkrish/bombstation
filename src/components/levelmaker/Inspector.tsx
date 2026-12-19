@@ -1,0 +1,179 @@
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, MousePointer2, Trash2, type LucideIcon } from 'lucide-react';
+import { NumberField } from './NumberField';
+import { MATERIALS, TEAM_COLORS } from './palette';
+import type { Block, Brush, Dir, Level, Marker, Selection, Team, Tool } from './types';
+
+interface InspectorProps {
+  level: Level;
+  tool: Tool;
+  brush: Brush;
+  selection: Selection;
+  onBrush: (brush: Brush) => void;
+  onPatchBlock: (id: string, patch: Partial<Block>) => void;
+  onPatchMarker: (id: string, patch: Partial<Marker>) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}
+
+const DIR_BUTTONS: { dir: Dir; label: string; icon: LucideIcon }[] = [
+  { dir: '-z', label: 'Rises away', icon: ArrowUp },
+  { dir: '-x', label: 'Rises left', icon: ArrowLeft },
+  { dir: '+x', label: 'Rises right', icon: ArrowRight },
+  { dir: '+z', label: 'Rises towards you', icon: ArrowDown },
+];
+
+function Materials({ value, onChange }: { value: number; onChange: (mat: number) => void }) {
+  return (
+    <div className="lm-swatches" role="radiogroup" aria-label="Material">
+      {MATERIALS.map((m, index) => (
+        <button
+          key={m.name}
+          role="radio"
+          aria-checked={value === index}
+          className={`lm-swatch ${value === index ? 'active' : ''}`}
+          style={{ ['--top' as string]: m.topHex, ['--side' as string]: m.sideHex }}
+          onClick={() => onChange(index)}
+          title={m.name}
+          aria-label={m.name}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Directions({ value, onChange }: { value: Dir; onChange: (dir: Dir) => void }) {
+  return (
+    <div className="lm-dirs" role="radiogroup" aria-label="Ramp direction">
+      {DIR_BUTTONS.map(({ dir, label, icon: Icon }) => (
+        <button
+          key={dir}
+          role="radio"
+          aria-checked={value === dir}
+          className={`lm-dir ${value === dir ? 'active' : ''}`}
+          onClick={() => onChange(dir)}
+          title={label}
+          aria-label={label}
+        >
+          <Icon size={15} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Actions({ onDuplicate, onDelete }: { onDuplicate: () => void; onDelete: () => void }) {
+  return (
+    <div className="lm-actions">
+      <button className="macos-icon-btn" onClick={onDuplicate} title="Duplicate (Ctrl+D)" aria-label="Duplicate">
+        <Copy size={15} />
+      </button>
+      <button className="macos-icon-btn macos-btn-danger" onClick={onDelete} title="Delete (Del)" aria-label="Delete">
+        <Trash2 size={15} />
+      </button>
+    </div>
+  );
+}
+
+const TEAM_OPTIONS: Record<'spawn' | 'flag', { team: Team; label: string; color: string }[]> = {
+  spawn: [
+    { team: null, label: 'Any', color: TEAM_COLORS.any },
+    { team: 'blue', label: 'Blue', color: TEAM_COLORS.blue },
+    { team: 'red', label: 'Red', color: TEAM_COLORS.red },
+  ],
+  flag: [
+    { team: 'blue', label: 'Blue', color: TEAM_COLORS.blue },
+    { team: 'red', label: 'Red', color: TEAM_COLORS.red },
+    { team: 'center', label: 'Center', color: TEAM_COLORS.center },
+  ],
+};
+
+export function Inspector({
+  level,
+  tool,
+  brush,
+  selection,
+  onBrush,
+  onPatchBlock,
+  onPatchMarker,
+  onDuplicate,
+  onDelete,
+}: InspectorProps) {
+  const block = selection?.type === 'block' ? level.blocks.find((b) => b.id === selection.id) : undefined;
+  const marker = selection?.type === 'marker' ? level.markers.find((m) => m.id === selection.id) : undefined;
+
+  if (block) {
+    return (
+      <aside className="lm-inspector" aria-label="Properties">
+        <div className="lm-inspector-head">
+          <h3>{block.kind === 'ramp' ? 'Ramp' : 'Block'}</h3>
+          <Actions onDuplicate={onDuplicate} onDelete={onDelete} />
+        </div>
+        <div className="lm-grid3">
+          <NumberField label="X" value={block.x} step={1} onChange={(x) => onPatchBlock(block.id, { x })} />
+          <NumberField label="Y" value={block.y} step={0.5} onChange={(y) => onPatchBlock(block.id, { y })} />
+          <NumberField label="Z" value={block.z} step={1} onChange={(z) => onPatchBlock(block.id, { z })} />
+          <NumberField label="W" value={block.w} min={1} step={1} onChange={(w) => onPatchBlock(block.id, { w })} />
+          <NumberField label="H" value={block.h} min={0.5} step={0.5} onChange={(h) => onPatchBlock(block.id, { h })} />
+          <NumberField label="D" value={block.d} min={1} step={1} onChange={(d) => onPatchBlock(block.id, { d })} />
+        </div>
+        <Materials value={block.mat} onChange={(mat) => onPatchBlock(block.id, { mat })} />
+        {block.kind === 'ramp' && <Directions value={block.dir} onChange={(dir) => onPatchBlock(block.id, { dir })} />}
+      </aside>
+    );
+  }
+
+  if (marker) {
+    const teams = marker.kind === 'spawn' || marker.kind === 'flag' ? TEAM_OPTIONS[marker.kind] : null;
+    const title = { spawn: 'Spawn', flag: 'Flag', powerup: 'Powerup', tnt: 'TNT' }[marker.kind];
+    return (
+      <aside className="lm-inspector" aria-label="Properties">
+        <div className="lm-inspector-head">
+          <h3>{title}</h3>
+          <Actions onDuplicate={onDuplicate} onDelete={onDelete} />
+        </div>
+        {teams && (
+          <div className="lm-teams" role="radiogroup" aria-label="Team">
+            {teams.map(({ team, label, color }) => (
+              <button
+                key={label}
+                role="radio"
+                aria-checked={marker.team === team}
+                className={`lm-team ${marker.team === team ? 'active' : ''}`}
+                onClick={() => onPatchMarker(marker.id, { team })}
+              >
+                <span className="lm-team-dot" style={{ background: color }} />
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="lm-grid3">
+          <NumberField label="X" value={marker.x} step={0.5} onChange={(x) => onPatchMarker(marker.id, { x })} />
+          <NumberField label="Y" value={marker.y} step={0.5} onChange={(y) => onPatchMarker(marker.id, { y })} />
+          <NumberField label="Z" value={marker.z} step={0.5} onChange={(z) => onPatchMarker(marker.id, { z })} />
+        </div>
+      </aside>
+    );
+  }
+
+  if (tool === 'box' || tool === 'ramp') {
+    return (
+      <aside className="lm-inspector" aria-label="Properties">
+        <div className="lm-inspector-head">
+          <h3>{tool === 'ramp' ? 'Ramp' : 'Block'}</h3>
+        </div>
+        <div className="lm-grid3">
+          <NumberField label="H" value={brush.h} min={0.5} step={0.5} onChange={(h) => onBrush({ ...brush, h })} />
+        </div>
+        <Materials value={brush.mat} onChange={(mat) => onBrush({ ...brush, mat })} />
+        {tool === 'ramp' && <Directions value={brush.dir} onChange={(dir) => onBrush({ ...brush, dir })} />}
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="lm-inspector lm-inspector-empty" aria-label="Properties">
+      <MousePointer2 size={22} />
+    </aside>
+  );
+}

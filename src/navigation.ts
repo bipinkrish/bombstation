@@ -28,15 +28,6 @@ export interface NavGroup {
 
 export const GROUPS: NavGroup[] = [
   {
-    id: 'server',
-    label: 'Server',
-    icon: Gamepad2,
-    views: [
-      { id: 'console', label: 'Console', icon: Terminal },
-      { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
-    ],
-  },
-  {
     id: 'mods',
     label: 'Mods',
     icon: Bomb,
@@ -45,6 +36,15 @@ export const GROUPS: NavGroup[] = [
       { id: 'code', label: 'Code', icon: Code2 },
       { id: 'levels', label: 'Levels', icon: MapIcon },
       { id: 'ai', label: 'AI', icon: Sparkles },
+    ],
+  },
+  {
+    id: 'server',
+    label: 'Server',
+    icon: Gamepad2,
+    views: [
+      { id: 'console', label: 'Console', icon: Terminal },
+      { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
     ],
   },
 ];

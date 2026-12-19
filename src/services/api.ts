@@ -271,11 +271,6 @@ export const api = {
     return postJson('/api/level/export', { level, target });
   },
 
-  async getSampleAsset(type: 'bob' | 'cob'): Promise<any> {
-    const res = await fetch(`${API_BASE}/api/studio/sample-asset?type=${type}`);
-    return res.json();
-  },
-
   async getMcpStatus(): Promise<McpStatusResponse> {
     const res = await fetch(`${API_BASE}/api/mcp/status`);
     return res.json();
