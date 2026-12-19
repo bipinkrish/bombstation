@@ -36,6 +36,7 @@ export interface ThemeLook {
   hemiGround: string;
   sun: string;
   sunIntensity: number;
+  hemiIntensity: number;
   grid: string;
 }
 
@@ -46,9 +47,10 @@ export const THEMES: Record<ThemeId, ThemeLook> = {
     skyBottom: '#cfe8ff',
     fog: '#cfe8ff',
     hemiSky: '#ffffff',
-    hemiGround: '#8a8fa8',
-    sun: '#fff4d6',
-    sunIntensity: 1.9,
+    hemiGround: '#b4a89a',
+    sun: '#ffeac4',
+    sunIntensity: 1.35,
+    hemiIntensity: 1.7,
     grid: '#ffffff',
   },
   sunset: {
@@ -59,7 +61,8 @@ export const THEMES: Record<ThemeId, ThemeLook> = {
     hemiSky: '#ffd9b8',
     hemiGround: '#7a5870',
     sun: '#ffb070',
-    sunIntensity: 1.8,
+    sunIntensity: 1.3,
+    hemiIntensity: 1.5,
     grid: '#ffe3c8',
   },
   night: {
@@ -70,7 +73,8 @@ export const THEMES: Record<ThemeId, ThemeLook> = {
     hemiSky: '#7f8fe8',
     hemiGround: '#2a2a50',
     sun: '#a8b8ff',
-    sunIntensity: 1.1,
+    sunIntensity: 0.9,
+    hemiIntensity: 1.2,
     grid: '#9aa6ff',
   },
 };

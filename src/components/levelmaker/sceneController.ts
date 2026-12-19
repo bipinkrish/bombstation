@@ -168,6 +168,7 @@ export class SceneController {
         metalness: 0,
         side: THREE.DoubleSide,
       });
+      liftGameArt(material, texture, 0.38);
       this.backdrop = new THREE.Mesh(geometry, material);
       this.backdrop.receiveShadow = true;
       this.scene.add(this.backdrop);
@@ -191,6 +192,7 @@ export class SceneController {
       geometry.computeBoundingBox();
       const texture = prop.texture ? this.decodeTexture(prop.texture) : null;
       const material = new THREE.MeshStandardMaterial({ map: texture, color: texture ? 0xffffff : 0xc0432e, roughness: 0.8 });
+      liftGameArt(material, texture, 0.3);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.userData.shared = true;
       this.props.set(name, mesh);
@@ -340,7 +342,7 @@ export class SceneController {
 
     this.hemi.color.set(look.hemiSky);
     this.hemi.groundColor.set(look.hemiGround);
-    this.hemi.intensity = 1.0;
+    this.hemi.intensity = look.hemiIntensity;
     this.sun.color.set(look.sun);
     this.sun.intensity = look.sunIntensity;
     this.sun.position.set(18, 36, 14);
@@ -804,6 +806,18 @@ export class SceneController {
 }
 
 // --- Markers ------------------------------------------------------------------------------
+
+/**
+ * The game's textures are baked to be lit softly, so under a physically based sun they come out dark
+ * and muddy. Feeding a little of the texture back in as emission lifts the shadows the way the game's
+ * own ambient light does.
+ */
+function liftGameArt(material: THREE.MeshStandardMaterial, texture: THREE.Texture | null, amount: number) {
+  if (!texture) return;
+  material.emissive.set(0xffffff);
+  material.emissiveMap = texture;
+  material.emissiveIntensity = amount;
+}
 
 const clay = (color: string, emissive = 0) =>
   new THREE.MeshStandardMaterial({

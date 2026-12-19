@@ -95,6 +95,11 @@ export class CharacterTemplate {
       roughness: 0.8,
       metalness: 0,
     });
+    if (this.map) {
+      material.emissive.set(0xffffff);
+      material.emissiveMap = this.map;
+      material.emissiveIntensity = 0.28;
+    }
     if (this.map && this.mask) {
       const mask = this.mask;
       material.onBeforeCompile = (shader) => {
@@ -104,7 +109,11 @@ export class CharacterTemplate {
           .replace('#include <common>', '#include <common>\nuniform sampler2D maskMap;\nuniform vec3 tint;')
           .replace(
             '#include <map_fragment>',
-            '#include <map_fragment>\n  diffuseColor.rgb *= mix(vec3(1.0), tint * 1.6, texture2D(maskMap, vMapUv).r);',
+            '#include <map_fragment>\n  vec3 teamTint = mix(vec3(1.0), tint * 1.6, texture2D(maskMap, vMapUv).r);\n  diffuseColor.rgb *= teamTint;',
+          )
+          .replace(
+            '#include <emissivemap_fragment>',
+            '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= teamTint;',
           );
       };
       material.customProgramCacheKey = () => 'character-tint';
