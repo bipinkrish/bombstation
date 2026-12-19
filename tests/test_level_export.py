@@ -10,6 +10,9 @@ from studio.level_export import (
     block_triangles,
     build_level,
     export_level,
+    tile_triangle,
+    MATERIAL_SPEC,
+    ATLASES,
 )
 
 LEVEL = {
@@ -39,6 +42,64 @@ def volume(block: dict) -> float:
             + a[2] * (b[0] * c[1] - b[1] * c[0])
         ) / 6
     return total
+
+
+def tri_area(tri):
+    a, b, c = tri
+    u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+    n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    return n, math.sqrt(sum(x * x for x in n)) / 2
+
+
+class TextureTilingTest(unittest.TestCase):
+    FACE = {"atlas": "x", "rect": [0.2, 0.3, 0.4, 0.5], "tile": [2.0, 3.0], "tint": [1, 1, 1]}
+
+    def test_pieces_cover_the_face_and_keep_winding(self):
+        tri = ((-3.0, 1.0, -5.0), (7.0, 1.0, -5.0), (7.0, 1.0, 4.0))
+        normal = (0.0, 1.0, 0.0)
+        pieces = tile_triangle(tri, normal, self.FACE)
+        n0, area0 = tri_area(tri)
+        self.assertGreater(len(pieces), 10)
+        self.assertAlmostEqual(sum(tri_area(t)[1] for t, _ in pieces), area0, places=5)
+        for t, _ in pieces:
+            n, _a = tri_area(t)
+            self.assertGreater(sum(a * b for a, b in zip(n, n0)), 0)  # same winding as the original
+
+    def test_uvs_stay_inside_the_patch_and_match_across_tile_edges(self):
+        tri = ((0.0, 0.0, 0.0), (4.0, 0.0, 0.0), (4.0, 0.0, 6.0))
+        pieces = tile_triangle(tri, (0.0, 1.0, 0.0), self.FACE)
+        u0, v0, u1, v1 = self.FACE["rect"]
+        seen = {}
+        for t, uvs in pieces:
+            for p, (u, v) in zip(t, uvs):
+                self.assertTrue(u0 - 1e-9 <= u <= u1 + 1e-9 and v0 - 1e-9 <= v <= v1 + 1e-9)
+                key = tuple(round(c, 6) for c in p)
+                if key in seen:
+                    self.assertAlmostEqual(seen[key][0], u, places=6)
+                    self.assertAlmostEqual(seen[key][1], v, places=6)
+                seen[key] = (u, v)
+
+    def test_every_material_names_a_known_atlas_and_valid_patch(self):
+        self.assertEqual(len(MATERIAL_SPEC), 5)
+        for m in MATERIAL_SPEC:
+            for face in (m["top"], m["side"]):
+                self.assertIn(face["atlas"], ATLASES)
+                u0, v0, u1, v1 = face["rect"]
+                self.assertTrue(0 <= u0 < u1 <= 1 and 0 <= v0 < v1 <= 1)
+
+    def test_exported_map_references_game_textures_and_writes_uvs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = export_level(LEVEL, Path(tmp))
+            source = Path(result["path"]).read_text()
+            self.assertIn("crag_castle_level_color", source)
+            self.assertIn("_classicmapassets", source)
+            compile(source, "level.py", "exec")
+            uvs = set()
+            for bob in (Path(tmp) / "meshes").glob("*.bob"):
+                parsed = parse_bob(bob.read_bytes())
+                uvs.update(zip(parsed["uvs"][0::2], parsed["uvs"][1::2]))
+            self.assertGreater(len(uvs), 20)
 
 
 class BlockGeometry(unittest.TestCase):

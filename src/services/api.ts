@@ -332,6 +332,11 @@ export const api = {
     return request(`/api/game/character?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`);
   },
 
+  async getGameAtlas(dir: string, name: string): Promise<ArrayBuffer | null> {
+    const res = await fetch(`${API_BASE}/api/game/texture?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`);
+    return res.ok ? res.arrayBuffer() : null;
+  },
+
   async getGameProps(dir: string): Promise<Record<string, { mesh: GameMesh; texture: string | null }>> {
     return request(`/api/game/props?dir=${encodeURIComponent(dir)}`);
   },

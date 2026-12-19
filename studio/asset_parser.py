@@ -122,16 +122,28 @@ def _s16(value: float) -> int:
     return int(value * 32767.0 + (0.5 if value >= 0 else -0.5))
 
 
-def write_bob(triangles: Iterable[Triangle]) -> bytes:
-    """Encode triangles (counter-clockwise from outside) as a flat-shaded .bob."""
+def _u16(value: float) -> int:
+    return max(0, min(65535, round(value * 65535)))
+
+
+def write_bob(triangles: Iterable[Triangle], uvs: Iterable[tuple[tuple[float, float], ...]] | None = None) -> bytes:
+    """Encode triangles (counter-clockwise from outside) as a flat-shaded .bob.
+
+    `uvs` optionally gives three (u, v) pairs, each 0..1, for every triangle.
+    """
     vertices: list[bytes] = []
     lookup: dict[bytes, int] = {}
     indices: list[int] = []
 
+    uv_iter = iter(uvs) if uvs is not None else None
     for tri in triangles:
         nx, ny, nz = _normal(tri)
-        for x, y, z in tri:
-            packed = _VERTEX.pack(x, y, z, 32768, 32768, _s16(nx), _s16(ny), _s16(nz))
+        tri_uv = next(uv_iter) if uv_iter is not None else None
+        for corner, (x, y, z) in enumerate(tri):
+            u, v = tri_uv[corner] if tri_uv is not None else (0.5, 0.5)
+            packed = _VERTEX.pack(
+                x, y, z, _u16(u), _u16(v), _s16(nx), _s16(ny), _s16(nz)
+            )
             index = lookup.get(packed)
             if index is None:
                 index = len(vertices)

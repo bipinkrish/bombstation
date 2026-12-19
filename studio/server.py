@@ -39,7 +39,7 @@ from studio.config_manager import (
 )
 from studio.game_assets import GameAssetError, GameAssets, detect_game_dir
 from studio.game_install import GAME_DIR, game_executable, game_installed, installer, private_python_env
-from studio.level_export import LevelError, export_level
+from studio.level_export import ATLASES, LevelError, export_level
 from studio.validator import validate_ballistica_code
 from studio.process_manager import (
     ServerProcessManager,
@@ -353,13 +353,18 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             elif path == "/api/game/mesh":
                 self.send_json(200, assets.map_mesh(query.get("map", [""])[0]))
             elif path == "/api/game/texture":
-                data = assets.map_texture(query.get("map", [""])[0])
+                atlas = query.get("name", [""])[0]
+                if atlas:
+                    data = assets.find_blob(f"textures/{atlas}") if atlas in ATLASES else None
+                else:
+                    data = assets.map_texture(query.get("map", [""])[0])
                 if data is None:
                     self.send_json(404, {"error": "No texture"})
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "max-age=600")
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.end_headers()
                 self.wfile.write(data)

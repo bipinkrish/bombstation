@@ -4,13 +4,15 @@ import { CharacterTemplate, type CharacterData } from './character';
 import { ktx2ToTexture } from './ktx2';
 import { blockFaces, isTopFace } from './geometry';
 import { clampCoord, ridersOf, round3, snap } from './ops';
-import { MATERIALS, TEAM_COLORS, THEMES, type ThemeLook } from './palette';
+import { FACE_TEXTURES, MATERIALS, TEAM_COLORS, THEMES, type FaceTexture, type ThemeLook } from './palette';
 import type { Block, Brush, Level, Marker, MarkerKind, Selection, Team, Tool } from './types';
 
 export interface BackdropData {
   mesh: { positions: number[]; normals: number[]; uvs: number[]; indices: number[] };
   texture: ArrayBuffer | null;
 }
+
+export type AtlasData = Record<string, ArrayBuffer>;
 
 export type PropsData = Record<string, { mesh: BackdropData['mesh']; texture: ArrayBuffer | null }>;
 
@@ -75,6 +77,8 @@ export class SceneController {
   private backdrop: THREE.Mesh | null = null;
   private props = new Map<string, THREE.Mesh>();
   private character: CharacterTemplate | null = null;
+  private atlasTextures = new Map<string, THREE.Texture>();
+  private faceMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private lastLevel: Level | null = null;
   private selection: Selection = null;
   private hover: Selection = null;
@@ -201,6 +205,35 @@ export class SceneController {
     this.markers.clear();
     if (this.lastLevel) this.syncMarkers(this.lastLevel);
     this.requestRender();
+  }
+
+  /** Patches of the game's own textures for custom blocks; blocks stay flat-colored without them. */
+  setAtlases(data: AtlasData | null) {
+    for (const material of this.faceMaterials.values()) material.dispose();
+    this.faceMaterials.clear();
+    for (const texture of this.atlasTextures.values()) texture.dispose();
+    this.atlasTextures.clear();
+    for (const [name, buffer] of Object.entries(data ?? {})) {
+      const texture = this.decodeTexture(buffer);
+      if (texture) this.atlasTextures.set(name, texture);
+    }
+    for (const entry of this.blocks.values()) this.disposeObject(entry.object);
+    this.blocks.clear();
+    if (this.lastLevel) this.syncBlocks(this.lastLevel);
+    this.requestRender();
+  }
+
+  private faceMaterial(mat: number, top: boolean): THREE.MeshStandardMaterial | null {
+    const face = FACE_TEXTURES[mat]?.[top ? 'top' : 'side'];
+    const texture = face && this.atlasTextures.get(face.atlas);
+    if (!face || !texture) return null;
+    const key = `${mat}:${top}`;
+    let material = this.faceMaterials.get(key);
+    if (!material) {
+      material = tiledMaterial(texture, face);
+      this.faceMaterials.set(key, material);
+    }
+    return material;
   }
 
   /** The game's own character, assembled from its parts and used for spawn markers. */
@@ -378,13 +411,22 @@ export class SceneController {
 
   private buildBlock(b: Block): THREE.Mesh {
     const material = MATERIALS[b.mat] ?? MATERIALS[0];
+    const topMaterial = this.faceMaterial(b.mat, true);
+    const sideMaterial = this.faceMaterial(b.mat, false);
+    const textured = topMaterial !== null && sideMaterial !== null;
+    const faces = blockFaces(b);
+    // Top faces first so a textured block can use one material group for each.
+    const ordered = [...faces.filter((f) => isTopFace(f.normal)), ...faces.filter((f) => !isTopFace(f.normal))];
     const positions: number[] = [];
     const normals: number[] = [];
     const colors: number[] = [];
     const top = new THREE.Color().setRGB(...material.top, THREE.SRGBColorSpace);
     const side = new THREE.Color().setRGB(...material.side, THREE.SRGBColorSpace);
-    for (const { tri, normal } of blockFaces(b)) {
-      const color = isTopFace(normal) ? top : side;
+    let topVertices = 0;
+    for (const { tri, normal } of ordered) {
+      const isTop = isTopFace(normal);
+      const color = isTop ? top : side;
+      if (isTop) topVertices += 3;
       for (const p of tri) {
         positions.push(...p);
         normals.push(...normal);
@@ -395,14 +437,21 @@ export class SceneController {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    if (textured) {
+      geometry.addGroup(0, topVertices, 0);
+      geometry.addGroup(topVertices, positions.length / 3 - topVertices, 1);
+    }
 
     const mesh = new THREE.Mesh(
       geometry,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),
+      textured
+        ? [topMaterial, sideMaterial]
+        : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),
     );
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.blockId = b.id;
+    mesh.userData.sharedMaterial = textured;
     mesh.add(
       new THREE.LineSegments(
         new THREE.EdgesGeometry(geometry, 25),
@@ -463,6 +512,7 @@ export class SceneController {
       const mesh = o as THREE.Mesh;
       if (mesh.userData.shared) return;
       mesh.geometry?.dispose?.();
+      if (mesh.userData.sharedMaterial) return;
       const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
       if (Array.isArray(material)) material.forEach((m) => m.dispose());
       else material?.dispose?.();
@@ -817,6 +867,41 @@ function liftGameArt(material: THREE.MeshStandardMaterial, texture: THREE.Textur
   material.emissive.set(0xffffff);
   material.emissiveMap = texture;
   material.emissiveIntensity = amount;
+}
+
+/**
+ * A face material that samples a patch of one of the game's atlases, tiled over world space.
+ * Keep in sync with tile_triangle in studio/level_export.py, which bakes the same mapping into exported meshes.
+ */
+function tiledMaterial(texture: THREE.Texture, face: FaceTexture): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.9, metalness: 0 });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.faceRect = { value: new THREE.Vector4(...face.rect) };
+    shader.uniforms.faceTile = { value: new THREE.Vector2(...face.tile) };
+    shader.uniforms.faceTint = { value: new THREE.Vector3(...face.tint) };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vTriPos = position;\n  vTriNormal = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vTriPos;\nvarying vec3 vTriNormal;\nuniform vec4 faceRect;\nuniform vec2 faceTile;\nuniform vec3 faceTint;',
+      )
+      .replace(
+        '#include <map_fragment>',
+        `vec3 an = abs(vTriNormal);
+  bool onTop = an.y >= an.x && an.y >= an.z;
+  vec2 puv = onTop ? vTriPos.xz : (an.x >= an.z ? vTriPos.zy : vTriPos.xy);
+  vec2 tf = fract(puv / faceTile * 0.5) * 2.0;
+  tf = 1.0 - abs(tf - 1.0);
+  if (!onTop) tf.y = 1.0 - tf.y;
+  vec3 tiledColor = texture2D(map, faceRect.xy + tf * (faceRect.zw - faceRect.xy)).rgb * faceTint;
+  diffuseColor.rgb *= tiledColor;`,
+      )
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += tiledColor * 0.3;');
+  };
+  material.customProgramCacheKey = () => 'tiled-face';
+  return material;
 }
 
 const clay = (color: string, emissive = 0) =>

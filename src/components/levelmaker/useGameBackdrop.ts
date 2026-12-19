@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type GameStatus } from '../../services/api';
 import type { CharacterData } from './character';
-import type { BackdropData, PropsData } from './sceneController';
+import { ATLAS_NAMES } from './palette';
+import type { AtlasData, BackdropData, PropsData } from './sceneController';
 
 const DIR_KEY = 'bombstation.gamedir';
 const MAP_KEY = 'bombstation.backdrop';
@@ -27,6 +28,7 @@ export function useGameBackdrop() {
   const [backdrop, setBackdrop] = useState<BackdropData | null>(null);
   const [props, setProps] = useState<PropsData | null>(null);
   const [character, setCharacter] = useState<CharacterData | null>(null);
+  const [atlases, setAtlases] = useState<AtlasData | null>(null);
   const [loading, setLoading] = useState(false);
   const request = useRef(0);
 
@@ -104,6 +106,25 @@ export function useGameBackdrop() {
   }, [dir, status]);
 
   useEffect(() => {
+    if (!status?.found) {
+      setAtlases(null);
+      return;
+    }
+    let cancelled = false;
+    Promise.all(ATLAS_NAMES.map(async (name) => [name, await api.getGameAtlas(dir, name)] as const))
+      .then((entries) => {
+        if (cancelled) return;
+        const found: AtlasData = {};
+        for (const [name, data] of entries) if (data) found[name] = data;
+        setAtlases(Object.keys(found).length === ATLAS_NAMES.length ? found : null);
+      })
+      .catch(() => !cancelled && setAtlases(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [dir, status]);
+
+  useEffect(() => {
     const name = status?.characters.includes(CHARACTER) ? CHARACTER : status?.characters[0];
     if (!status?.found || !name) {
       setCharacter(null);
@@ -152,5 +173,5 @@ export function useGameBackdrop() {
 
   const refresh = useCallback(() => check(dir), [check, dir]);
 
-  return { dir, mapId, status, error, backdrop, props, character, loading, chooseDir, chooseMap, refresh };
+  return { dir, mapId, status, error, backdrop, props, character, atlases, loading, chooseDir, chooseMap, refresh };
 }

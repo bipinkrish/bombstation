@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { CharacterData } from './character';
-import { SceneController, type BackdropData, type ControllerHost, type PropsData } from './sceneController';
+import { SceneController, type BackdropData, type ControllerHost, type AtlasData, type PropsData } from './sceneController';
 import type { Brush, Level, Selection, Tool } from './types';
 
 interface ViewportProps {
@@ -12,15 +12,16 @@ interface ViewportProps {
   backdrop: BackdropData | null;
   props: PropsData | null;
   character: CharacterData | null;
+  atlases: AtlasData | null;
   host: Omit<ControllerHost, 'getLevel' | 'getTool' | 'getBrush'>;
 }
 
-export function Viewport({ level, tool, brush, selection, frameToken, backdrop, props, character, host }: ViewportProps) {
+export function Viewport({ level, tool, brush, selection, frameToken, backdrop, props, character, atlases, host }: ViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<SceneController | null>(null);
 
-  const latest = useRef({ level, tool, brush, host, backdrop, props, character });
-  latest.current = { level, tool, brush, host, backdrop, props, character };
+  const latest = useRef({ level, tool, brush, host, backdrop, props, character, atlases });
+  latest.current = { level, tool, brush, host, backdrop, props, character, atlases };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -42,6 +43,7 @@ export function Viewport({ level, tool, brush, selection, frameToken, backdrop, 
     controller.setBackdrop(latest.current.backdrop);
     controller.setProps(latest.current.props);
     controller.setCharacter(latest.current.character);
+    controller.setAtlases(latest.current.atlases);
     controller.frame(latest.current.level);
     return () => {
       controller.dispose();
@@ -55,6 +57,7 @@ export function Viewport({ level, tool, brush, selection, frameToken, backdrop, 
   useEffect(() => controllerRef.current?.setBackdrop(backdrop), [backdrop]);
   useEffect(() => controllerRef.current?.setProps(props), [props]);
   useEffect(() => controllerRef.current?.setCharacter(character), [character]);
+  useEffect(() => controllerRef.current?.setAtlases(atlases), [atlases]);
   useEffect(() => {
     if (frameToken > 0) controllerRef.current?.frame(latest.current.level);
   }, [frameToken]);

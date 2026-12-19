@@ -245,6 +245,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
             backdrop={game.backdrop}
             props={game.props}
             character={game.character}
+            atlases={game.atlases}
             host={{
               select: maker.setSelection,
               checkpoint: maker.checkpoint,

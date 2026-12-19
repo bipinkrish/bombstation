@@ -13,6 +13,7 @@ A design is JSON:
     }
 
 Blocks are centred on (x, z) with their base at y. Ramps rise towards `dir`.
+Faces are textured with patches of the game's own textures, referenced by name (nothing is copied).
 Export writes next to the mods folder:
 
     <slug>.py              the map plugin
@@ -24,6 +25,7 @@ The engine looks for loose meshes in <mods>/meshes/, so no game files are touche
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections import defaultdict
@@ -39,7 +41,8 @@ MAX_MARKERS = 200
 MAX_SIZE = 200.0
 MAX_COORD = 500.0
 
-# (top colour, side colour); keep in sync with src/components/levelmaker/palette.ts
+# (top colour, side colour) used when the game's textures aren't available;
+# keep in sync with src/components/levelmaker/palette.ts
 PALETTE: list[tuple[Vec3, Vec3]] = [
     ((0.45, 0.78, 0.30), (0.58, 0.40, 0.26)),
     ((0.64, 0.62, 0.74), (0.46, 0.44, 0.57)),
@@ -47,6 +50,14 @@ PALETTE: list[tuple[Vec3, Vec3]] = [
     ((0.76, 0.91, 1.00), (0.55, 0.76, 0.96)),
     ((0.82, 0.42, 0.36), (0.63, 0.31, 0.29)),
 ]
+
+# Which patch of the game's own textures each material uses (shared with the editor).
+# Each face is cut on a grid of `tile` world units; alternate tiles are mirrored so edges match.
+MATERIAL_SPEC: list[dict[str, Any]] = json.loads(
+    Path(__file__).with_name("level_materials.json").read_text(encoding="utf-8")
+)["materials"]
+ATLASES: list[str] = sorted({face["atlas"] for m in MATERIAL_SPEC for face in (m["top"], m["side"])})
+MAX_TRIANGLES = 250_000
 
 THEMES: dict[str, dict[str, Vec3]] = {
     "day": {
@@ -211,6 +222,97 @@ def block_triangles(b: dict[str, Any]) -> list[tuple[Triangle, Vec3]]:
     return _solid(verts, faces)
 
 
+# --- Texturing -------------------------------------------------------------------------
+#
+# Mirrors the editor's shader (src/components/levelmaker/sceneController.ts): a face is projected
+# along its dominant normal axis, divided into tiles, and each tile maps to a patch of an atlas,
+# mirrored on alternate tiles so neighbouring tiles always match.
+
+UV = tuple[float, float]
+Corner = tuple[float, float, float, float, float]  # cell x, cell y, world x, y, z
+
+
+def _axis(normal: Vec3) -> str:
+    ax, ay, az = abs(normal[0]), abs(normal[1]), abs(normal[2])
+    if ay >= ax and ay >= az:
+        return "y"
+    return "x" if ax >= az else "z"
+
+
+def _project(p: Vec3, axis: str) -> tuple[float, float]:
+    if axis == "y":
+        return (p[0], p[2])
+    if axis == "x":
+        return (p[2], p[1])
+    return (p[0], p[1])
+
+
+def _clip(poly: list[Corner], index: int, bound: float, keep_above: bool) -> list[Corner]:
+    """Sutherland-Hodgman against one grid line; carries world coordinates along."""
+    out: list[Corner] = []
+    for i, cur in enumerate(poly):
+        prev = poly[i - 1]
+        cur_in = cur[index] >= bound if keep_above else cur[index] <= bound
+        prev_in = prev[index] >= bound if keep_above else prev[index] <= bound
+        if cur_in != prev_in:
+            t = (bound - prev[index]) / (cur[index] - prev[index])
+            out.append(tuple(prev[k] + (cur[k] - prev[k]) * t for k in range(5)))  # type: ignore[arg-type]
+        if cur_in:
+            out.append(cur)
+    return out
+
+
+def _mirror(cell: float, index: int) -> float:
+    t = cell - index
+    return t if index % 2 == 0 else 1.0 - t
+
+
+def tile_triangle(
+    tri: Triangle, normal: Vec3, face: dict[str, Any]
+) -> list[tuple[Triangle, tuple[UV, UV, UV]]]:
+    """Cut one triangle on the face's tile grid; every piece gets atlas UVs."""
+    axis = _axis(normal)
+    tile_x, tile_y = face["tile"]
+    u0, v0, u1, v1 = face["rect"]
+    corners: list[Corner] = []
+    for p in tri:
+        px, py = _project(p, axis)
+        corners.append((px / tile_x, py / tile_y, p[0], p[1], p[2]))
+
+    min_i, max_i = math.floor(min(c[0] for c in corners)), math.floor(max(c[0] for c in corners) - 1e-9)
+    min_j, max_j = math.floor(min(c[1] for c in corners)), math.floor(max(c[1] for c in corners) - 1e-9)
+
+    pieces: list[tuple[Triangle, tuple[UV, UV, UV]]] = []
+    for i in range(min_i, max_i + 1):
+        column = _clip(_clip(corners, 0, i, True), 0, i + 1, False)
+        if len(column) < 3:
+            continue
+        for j in range(min_j, max_j + 1):
+            poly = _clip(_clip(column, 1, j, True), 1, j + 1, False)
+            if len(poly) < 3:
+                continue
+            area = sum(
+                poly[k][0] * poly[(k + 1) % len(poly)][1] - poly[(k + 1) % len(poly)][0] * poly[k][1]
+                for k in range(len(poly))
+            )
+            if abs(area) < 1e-7:
+                continue
+            uvs: list[UV] = []
+            for c in poly:
+                fx, fy = _mirror(c[0], i), _mirror(c[1], j)
+                if axis != "y":
+                    fy = 1.0 - fy  # keep the texture upright on walls
+                uvs.append((u0 + fx * (u1 - u0), v0 + fy * (v1 - v0)))
+            for k in range(1, len(poly) - 1):
+                pieces.append(
+                    (
+                        (poly[0][2:], poly[k][2:], poly[k + 1][2:]),  # type: ignore[arg-type]
+                        (uvs[0], uvs[k], uvs[k + 1]),
+                    )
+                )
+    return pieces
+
+
 def _is_top(normal: Vec3) -> bool:
     return normal[1] > 0.3
 
@@ -297,10 +399,20 @@ import babase
 import bascenev1 as bs
 from bascenev1lib.gameutils import SharedObjects
 
-# Loose meshes live in <mods>/meshes/.
+# Loose meshes live in <mods>/meshes/. Each part: (mesh, tint, game texture, flat color if that is missing).
 PARTS = {parts}
 COLLISION = {collision!r}
 THEME = {theme}
+
+
+def _texture(name: str) -> Any:
+    """One of the game's own map textures; None if this game version doesn't have it."""
+    try:
+        from bascenev1lib import _classicmapassets
+
+        return getattr(_classicmapassets.textures, name).get()
+    except Exception:
+        return None
 
 
 class _Defs:
@@ -321,9 +433,11 @@ class LevelMap(bs.Map):
     @classmethod
     def on_preload(cls) -> Any:
         return {{
-            'parts': [(bs.getmesh(mesh), color) for mesh, color in PARTS],
+            'parts': [
+                (bs.getmesh(mesh), tint, _texture(atlas), flat) for mesh, tint, atlas, flat in PARTS
+            ],
             'collision_mesh': bs.getcollisionmesh(COLLISION),
-            'tex': bs.gettexture('white'),
+            'white': bs.gettexture('white'),
         }}
 
     def __init__(self) -> None:
@@ -343,11 +457,11 @@ class LevelMap(bs.Map):
                 'terrain',
                 attrs={{
                     'mesh': mesh,
-                    'color_texture': data['tex'],
-                    'color': color,
+                    'color_texture': texture if texture is not None else data['white'],
+                    'color': tint if texture is not None else flat,
                 }},
             )
-            for mesh, color in data['parts']
+            for mesh, tint, texture, flat in data['parts']
         ]
         gnode = bs.getactivity().globalsnode
         gnode.tint = THEME['tint']
@@ -373,19 +487,26 @@ def build_level(level: dict[str, Any]) -> dict[str, Any]:
     clean = _clean(level)
     slug = slugify(clean["name"])
 
-    groups: dict[tuple[int, bool], list[Triangle]] = defaultdict(list)
+    groups: dict[tuple[int, bool], list[tuple[Triangle, tuple[UV, UV, UV]]]] = defaultdict(list)
     collision: list[Triangle] = []
+    total = 0
     for block in clean["blocks"]:
         for tri, normal in block_triangles(block):
-            groups[(block["mat"], _is_top(normal))].append(tri)
+            top = _is_top(normal)
+            pieces = tile_triangle(tri, normal, MATERIAL_SPEC[block["mat"]]["top" if top else "side"])
+            total += len(pieces)
+            if total > MAX_TRIANGLES:
+                raise LevelError("The level is too large to texture. Use fewer or smaller blocks")
+            groups[(block["mat"], top)] += pieces
             collision.append(tri)
 
     meshes: dict[str, bytes] = {}
-    parts: list[tuple[str, Vec3]] = []
-    for index, ((mat, top), tris) in enumerate(sorted(groups.items())):
+    parts: list[tuple[str, Vec3, str, Vec3]] = []
+    for index, ((mat, top), pieces) in enumerate(sorted(groups.items())):
         mesh_name = f"{slug}_{index}"
-        meshes[f"{mesh_name}.bob"] = write_bob(tris)
-        parts.append((mesh_name, PALETTE[mat][0 if top else 1]))
+        meshes[f"{mesh_name}.bob"] = write_bob([p[0] for p in pieces], [p[1] for p in pieces])
+        face = MATERIAL_SPEC[mat]["top" if top else "side"]
+        parts.append((mesh_name, tuple(face["tint"]), face["atlas"], PALETTE[mat][0 if top else 1]))  # type: ignore[arg-type]
     meshes[f"{slug}.cob"] = write_cob(collision)
 
     interest, play = _bounds(clean["blocks"])
@@ -402,7 +523,7 @@ def build_level(level: dict[str, Any]) -> dict[str, Any]:
         mark=GENERATED_MARK,
         name=clean["name"],
         parts="(\n"
-        + "".join(f"    ({n!r}, {_tuple(c)}),\n" for n, c in parts)
+        + "".join(f"    ({n!r}, {_tuple(t)}, {a!r}, {_tuple(c)}),\n" for n, t, a, c in parts)
         + ")",
         collision=slug,
         theme="{\n" + "".join(f"    {k!r}: {_tuple(v)},\n" for k, v in theme.items()) + "}",

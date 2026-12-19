@@ -1,0 +1,199 @@
+{
+  "materials": [
+    {
+      "name": "Grass",
+      "top": {
+        "atlas": "crag_castle_level_color",
+        "rect": [
+          0.2216,
+          0.3754,
+          0.3584,
+          0.4146
+        ],
+        "tile": [
+          6,
+          2.4
+        ],
+        "tint": [
+          1.55,
+          1.65,
+          1.15
+        ]
+      },
+      "side": {
+        "atlas": "the_pad_level_color",
+        "rect": [
+          0.46,
+          0.44,
+          0.76,
+          0.5
+        ],
+        "tile": [
+          4.5,
+          0.9
+        ],
+        "tint": [
+          1.0,
+          0.82,
+          0.66
+        ]
+      }
+    },
+    {
+      "name": "Stone",
+      "top": {
+        "atlas": "courtyard_level_color",
+        "rect": [
+          0.35,
+          0.4,
+          0.55,
+          0.5
+        ],
+        "tile": [
+          6,
+          3
+        ],
+        "tint": [
+          1.45,
+          1.7,
+          2.15
+        ]
+      },
+      "side": {
+        "atlas": "courtyard_level_color",
+        "rect": [
+          0.35,
+          0.4,
+          0.55,
+          0.5
+        ],
+        "tile": [
+          6,
+          3
+        ],
+        "tint": [
+          1.1,
+          1.3,
+          1.7
+        ]
+      }
+    },
+    {
+      "name": "Wood",
+      "top": {
+        "atlas": "the_pad_level_color",
+        "rect": [
+          0.468,
+          0.2146,
+          0.532,
+          0.2754
+        ],
+        "tile": [
+          1.2,
+          1.5
+        ],
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "side": {
+        "atlas": "the_pad_level_color",
+        "rect": [
+          0.46,
+          0.44,
+          0.76,
+          0.5
+        ],
+        "tile": [
+          4.5,
+          0.9
+        ],
+        "tint": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    {
+      "name": "Ice",
+      "top": {
+        "atlas": "step_right_up_level_color",
+        "rect": [
+          0.3,
+          0.76,
+          0.46,
+          0.87
+        ],
+        "tile": [
+          4.0,
+          1.5
+        ],
+        "tint": [
+          2.4,
+          3.1,
+          3.7
+        ]
+      },
+      "side": {
+        "atlas": "step_right_up_level_color",
+        "rect": [
+          0.3,
+          0.76,
+          0.46,
+          0.87
+        ],
+        "tile": [
+          4.0,
+          1.5
+        ],
+        "tint": [
+          1.9,
+          2.5,
+          3.1
+        ]
+      }
+    },
+    {
+      "name": "Brick",
+      "top": {
+        "atlas": "monkey_face_level_color",
+        "rect": [
+          0.343,
+          0.548,
+          0.447,
+          0.632
+        ],
+        "tile": [
+          4,
+          2.2
+        ],
+        "tint": [
+          2.1,
+          1.65,
+          1.55
+        ]
+      },
+      "side": {
+        "atlas": "monkey_face_level_color",
+        "rect": [
+          0.343,
+          0.548,
+          0.447,
+          0.632
+        ],
+        "tile": [
+          4,
+          2.2
+        ],
+        "tint": [
+          1.6,
+          1.3,
+          1.25
+        ]
+      }
+    }
+  ]
+}

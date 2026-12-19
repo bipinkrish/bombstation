@@ -1,3 +1,4 @@
+import spec from '../../../studio/level_materials.json';
 import type { ThemeId } from './types';
 
 /** Keep in sync with PALETTE in studio/level_export.py. */
@@ -11,6 +12,17 @@ const RAW: { name: string; top: [number, number, number]; side: [number, number,
 
 const hex = (c: [number, number, number]) =>
   '#' + c.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+
+/** A patch of one of the game's own textures, tiled over a face (shared with the exporter). */
+export interface FaceTexture {
+  atlas: string;
+  rect: [number, number, number, number];
+  tile: [number, number];
+  tint: [number, number, number];
+}
+
+export const FACE_TEXTURES = spec.materials as { name: string; top: FaceTexture; side: FaceTexture }[];
+export const ATLAS_NAMES = [...new Set(FACE_TEXTURES.flatMap((m) => [m.top.atlas, m.side.atlas]))];
 
 export const MATERIALS = RAW.map((m) => ({
   name: m.name,
