@@ -15,6 +15,7 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react';
+import { AssetBrowser } from './AssetBrowser';
 import { GamePanel } from './GamePanel';
 import { Inspector } from './Inspector';
 import { TOOLS, Toolbar } from './Toolbar';
@@ -25,6 +26,7 @@ import { api } from '../../services/api';
 import { useGameInstall } from '../../services/useGameInstall';
 import { useGameBackdrop } from './useGameBackdrop';
 import { useLevelMaker } from './useLevelMaker';
+import type { ThumbnailMap } from './sceneController';
 import type { ThemeId } from './types';
 import './LevelMaker.css';
 
@@ -51,6 +53,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
     showToast('Game ready');
   });
   const { level, problems } = maker;
+  const [thumbnails, setThumbnails] = useState<ThumbnailMap>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const [gameOpen, setGameOpen] = useState(false);
   const gameRef = useRef<HTMLDivElement>(null);
@@ -130,7 +133,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
 
   return (
     <div className="lm-root">
-      <Toolbar tool={maker.tool} onChange={maker.setTool} hasPieces={!!game.pieces} />
+      <Toolbar tool={maker.tool} onChange={maker.setTool} />
 
       <section className="lm-main">
         <div className="lm-bar">
@@ -249,6 +252,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
             character={game.character}
             atlases={game.atlases}
             pieces={game.pieces}
+            onThumbnails={setThumbnails}
             host={{
               select: maker.setSelection,
               checkpoint: maker.checkpoint,
@@ -259,6 +263,18 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
             }}
           />
         </div>
+
+        <AssetBrowser
+          pieces={game.pieces ?? []}
+          thumbnails={thumbnails}
+          tool={maker.tool}
+          brush={maker.brush}
+          onPickMarker={maker.setTool}
+          onPickPiece={(piece) => {
+            maker.setBrush({ ...maker.brush, piece });
+            maker.setTool('piece');
+          }}
+        />
 
         <div className="lm-status">
           {problems.length === 0 ? (

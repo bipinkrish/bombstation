@@ -5,12 +5,14 @@ import { ktx2ToTexture } from './ktx2';
 import { blockFaces, isTopFace } from './geometry';
 import { clampCoord, ridersOf, round3, snap } from './ops';
 import { FACE_TEXTURES, MATERIALS, TEAM_COLORS, THEMES, type FaceTexture, type ThemeLook } from './palette';
-import type { Block, Brush, Level, Marker, MarkerKind, Selection, Team, Tool } from './types';
+import type { Asset, Block, Brush, Level, Marker, MarkerKind, Selection, Team, Tool } from './types';
 
 export interface BackdropData {
   mesh: { positions: number[]; normals: number[]; uvs: number[]; indices: number[] };
   texture: ArrayBuffer | null;
 }
+
+export type ThumbnailMap = Record<string, string>;
 
 export interface PieceData {
   id: string;
@@ -50,6 +52,12 @@ interface Entry<T extends THREE.Object3D> {
   object: T;
   sig: string;
 }
+
+type AssetTarget = {
+  ghost: [number, number, number, number, number, number];
+  block?: Omit<Block, 'id'>;
+  marker?: { kind: MarkerKind; at: { x: number; y: number; z: number } };
+};
 
 type Surface = { point: THREE.Vector3; normal: THREE.Vector3; blockId: string | null };
 
@@ -666,10 +674,10 @@ export class SceneController {
     return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), point) ? point : null;
   }
 
-  /** The piece block the cursor would place: the brush's piece at its native size. */
-  private pieceSpec(surface: Surface): Omit<Block, 'id'> | null {
+  /** The piece block the cursor would place: the given (or brush's) piece at its native size. */
+  private pieceSpec(surface: Surface, pieceId?: string): Omit<Block, 'id'> | null {
     const brush = this.host.getBrush();
-    const piece = this.pieces.get(brush.piece ?? '') ?? this.pieces.values().next().value;
+    const piece = this.pieces.get(pieceId ?? brush.piece ?? '') ?? this.pieces.values().next().value;
     if (!piece) return null;
     const [nw, nh, nd] = piece.data.size;
     const turned = brush.dir === '+x' || brush.dir === '-x';
@@ -685,6 +693,106 @@ export class SceneController {
       mat: 0,
       dir: brush.dir,
     };
+  }
+
+  // --- Drag and drop from the asset browser ------------------------------------------------
+
+  private assetTarget(asset: Asset, clientX: number, clientY: number): AssetTarget | null {
+    this.setRay({ clientX, clientY });
+    const surface = this.pickSurface();
+    if (!surface) return null;
+    if (asset.type === 'piece') {
+      const spec = this.pieceSpec(surface, asset.id);
+      if (!spec) return null;
+      return { block: spec, ghost: [spec.x, spec.y, spec.z, spec.w, spec.h, spec.d] };
+    }
+    if (surface.normal.y <= 0.3) return null;
+    const at = {
+      x: clampCoord(snap(surface.point.x, MARKER_GRID)),
+      y: round3(surface.point.y),
+      z: clampCoord(snap(surface.point.z, MARKER_GRID)),
+    };
+    return { marker: { kind: asset.kind, at }, ghost: [at.x, at.y, at.z, 1, 1.6, 1] };
+  }
+
+  previewAsset(asset: Asset, clientX: number, clientY: number) {
+    const target = this.assetTarget(asset, clientX, clientY);
+    if (target) this.placeGhost(...target.ghost);
+    else this.ghost.visible = false;
+    this.requestRender();
+  }
+
+  clearPreview() {
+    this.ghost.visible = false;
+    this.requestRender();
+  }
+
+  dropAsset(asset: Asset, clientX: number, clientY: number) {
+    const target = this.assetTarget(asset, clientX, clientY);
+    this.clearPreview();
+    if (!target) return;
+    if (target.block) this.host.placeBlock(target.block);
+    else if (target.marker) this.host.placeMarker(target.marker.kind, target.marker.at);
+  }
+
+  /** Small pictures of everything in the browser, drawn with the same art as the editor. */
+  thumbnails(): ThumbnailMap {
+    const size = 128;
+    const out: ThumbnailMap = {};
+    const target = new THREE.WebGLRenderTarget(size, size, { colorSpace: THREE.SRGBColorSpace });
+    const scene = new THREE.Scene();
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    sun.position.set(3, 7, 5);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8f8aa6, 2.4), sun);
+    const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 500);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext('2d');
+    if (!context) return out;
+    const pixels = new Uint8Array(size * size * 4);
+
+    const previousColor = this.renderer.getClearColor(new THREE.Color());
+    const previousAlpha = this.renderer.getClearAlpha();
+    this.renderer.setClearColor(0x000000, 0);
+
+    const shoot = (key: string, object: THREE.Object3D) => {
+      scene.add(object);
+      const box = new THREE.Box3().setFromObject(object);
+      const center = box.getCenter(new THREE.Vector3());
+      const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.01);
+      camera.position.copy(center).addScaledVector(new THREE.Vector3(0.75, 0.62, 1).normalize(), radius * 3.5);
+      camera.lookAt(center);
+      this.renderer.setRenderTarget(target);
+      this.renderer.clear();
+      this.renderer.render(scene, camera);
+      this.renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+      const image = context.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        image.data.set(pixels.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4);
+      }
+      context.putImageData(image, 0, 0);
+      out[key] = canvas.toDataURL('image/png');
+      scene.remove(object);
+    };
+
+    for (const piece of this.pieces.values()) {
+      const material = this.pieceMaterial(piece.data.atlas);
+      if (material) shoot(`piece:${piece.data.id}`, new THREE.Mesh(piece.geometry, material));
+    }
+    for (const kind of ['spawn', 'flag', 'powerup', 'tnt'] as const) {
+      const m: Marker = { id: kind, kind, team: kind === 'flag' ? 'blue' : kind === 'spawn' ? 'red' : null, x: 0, y: 0, z: 0 };
+      const group =
+        (kind === 'tnt' || kind === 'powerup' ? this.propMarker(kind) : kind === 'spawn' ? this.spawnMarker(m) : null) ??
+        buildMarker(m);
+      shoot(`marker:${kind}`, group);
+      this.disposeObject(group);
+    }
+
+    this.renderer.setRenderTarget(null);
+    this.renderer.setClearColor(previousColor, previousAlpha);
+    target.dispose();
+    this.requestRender();
+    return out;
   }
 
   /** Base height for a new block placed where the cursor is. */

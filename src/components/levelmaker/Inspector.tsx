@@ -77,25 +77,6 @@ function Turn({ value, onChange }: { value: Dir; onChange: (dir: Dir) => void })
   );
 }
 
-function PieceList({ pieces, value, onChange }: { pieces: GamePiece[]; value: string | null; onChange: (id: string) => void }) {
-  const current = value ?? pieces[0]?.id;
-  return (
-    <div className="lm-pieces" role="radiogroup" aria-label="Game block">
-      {pieces.map((p) => (
-        <button
-          key={p.id}
-          role="radio"
-          aria-checked={current === p.id}
-          className={`lm-piece ${current === p.id ? 'active' : ''}`}
-          onClick={() => onChange(p.id)}
-        >
-          {p.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function Actions({ onDuplicate, onDelete }: { onDuplicate: () => void; onDelete: () => void }) {
   return (
     <div className="lm-actions">
@@ -212,9 +193,8 @@ export function Inspector({
     return (
       <aside className="lm-inspector" aria-label="Properties">
         <div className="lm-inspector-head">
-          <h3>Game block</h3>
+          <h3>{pieces.find((p) => p.id === (brush.piece ?? pieces[0]?.id))?.label ?? 'Game block'}</h3>
         </div>
-        <PieceList pieces={pieces} value={brush.piece} onChange={(piece) => onBrush({ ...brush, piece })} />
         <Turn value={brush.dir} onChange={(dir) => onBrush({ ...brush, dir })} />
       </aside>
     );

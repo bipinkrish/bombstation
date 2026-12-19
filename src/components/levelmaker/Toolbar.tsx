@@ -13,19 +13,19 @@ export const TOOLS: { id: Tool; label: string; key: string; icon: LucideIcon }[]
   { id: 'erase', label: 'Erase', key: 'X', icon: Eraser },
 ];
 
+const RAIL: Tool[] = ['select', 'box', 'ramp', 'erase'];
+
 interface ToolbarProps {
   tool: Tool;
   onChange: (tool: Tool) => void;
-  hasPieces: boolean;
 }
 
-export function Toolbar({ tool, onChange, hasPieces }: ToolbarProps) {
-  const tools = TOOLS.filter((t) => t.id !== 'piece' || hasPieces);
+export function Toolbar({ tool, onChange }: ToolbarProps) {
+  const tools = TOOLS.filter((t) => RAIL.includes(t.id));
   return (
     <div className="lm-tools" role="toolbar" aria-label="Tools">
       {tools.map(({ id, label, key, icon: Icon }) => (
         <div key={id} className="lm-tool-slot">
-          {id === 'spawn' && <div className="lm-tool-divider" />}
           <button
             className={`lm-tool ${tool === id ? 'active' : ''}`}
             onClick={() => onChange(id)}

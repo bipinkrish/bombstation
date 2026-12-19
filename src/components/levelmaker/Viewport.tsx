@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
+import { assetDrag } from './assetDrag';
 import type { CharacterData } from './character';
-import { SceneController, type BackdropData, type ControllerHost, type AtlasData, type PieceData, type PropsData } from './sceneController';
+import { SceneController, type BackdropData, type ControllerHost, type AtlasData, type PieceData, type PropsData, type ThumbnailMap } from './sceneController';
 import type { Brush, Level, Selection, Tool } from './types';
 
 interface ViewportProps {
@@ -14,10 +15,11 @@ interface ViewportProps {
   character: CharacterData | null;
   atlases: AtlasData | null;
   pieces: PieceData[] | null;
+  onThumbnails: (thumbnails: ThumbnailMap) => void;
   host: Omit<ControllerHost, 'getLevel' | 'getTool' | 'getBrush'>;
 }
 
-export function Viewport({ level, tool, brush, selection, frameToken, backdrop, props, character, atlases, pieces, host }: ViewportProps) {
+export function Viewport({ level, tool, brush, selection, frameToken, backdrop, props, character, atlases, pieces, onThumbnails, host }: ViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<SceneController | null>(null);
 
@@ -61,9 +63,39 @@ export function Viewport({ level, tool, brush, selection, frameToken, backdrop, 
   useEffect(() => controllerRef.current?.setCharacter(character), [character]);
   useEffect(() => controllerRef.current?.setAtlases(atlases), [atlases]);
   useEffect(() => controllerRef.current?.setPieces(pieces), [pieces]);
+  const thumbsRef = useRef(onThumbnails);
+  thumbsRef.current = onThumbnails;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const controller = controllerRef.current;
+      if (controller) thumbsRef.current(controller.thumbnails());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [props, character, atlases, pieces]);
+
   useEffect(() => {
     if (frameToken > 0) controllerRef.current?.frame(latest.current.level);
   }, [frameToken]);
 
-  return <div className="lm-canvas" ref={containerRef} />;
+  return (
+    <div
+      className="lm-canvas"
+      ref={containerRef}
+      onDragOver={(e) => {
+        const asset = assetDrag.current;
+        if (!asset) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        controllerRef.current?.previewAsset(asset, e.clientX, e.clientY);
+      }}
+      onDragLeave={() => controllerRef.current?.clearPreview()}
+      onDrop={(e) => {
+        const asset = assetDrag.current;
+        if (!asset) return;
+        e.preventDefault();
+        controllerRef.current?.dropAsset(asset, e.clientX, e.clientY);
+        assetDrag.end();
+      }}
+    />
+  );
 }

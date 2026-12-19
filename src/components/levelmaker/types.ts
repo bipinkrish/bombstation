@@ -44,6 +44,9 @@ export interface Brush {
   piece: string | null;
 }
 
+/** Something that can be dragged out of the asset browser into the level. */
+export type Asset = { type: 'piece'; id: string } | { type: 'marker'; kind: MarkerKind };
+
 export type Selection = { type: 'block' | 'marker'; id: string } | null;
 
 export type Vec3 = [number, number, number];
