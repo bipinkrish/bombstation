@@ -101,6 +101,21 @@ export interface GameStatus {
   cache_searched: string[];
 }
 
+export interface GameInstallStatus {
+  server_installed: boolean;
+  game_installed: boolean;
+  game_available: boolean;
+  server_path: string;
+  job: {
+    running: boolean;
+    step: string;
+    percent: number;
+    error: string | null;
+    done: boolean;
+    notes: string[];
+  };
+}
+
 export interface GameMesh {
   positions: number[];
   normals: number[];
@@ -279,6 +294,18 @@ export const api = {
 
   exportMod(source: string, deploy: boolean = false): Promise<{ success: boolean; manifest: ExportManifest }> {
     return postJson('/api/studio/export', { source, deploy });
+  },
+
+  async getGameInstall(): Promise<GameInstallStatus> {
+    return request('/api/game/install');
+  },
+
+  async startGameInstall(): Promise<GameInstallStatus> {
+    return request('/api/game/install', { method: 'POST' });
+  },
+
+  async launchGame(): Promise<{ success: boolean; message: string }> {
+    return request('/api/game/launch', { method: 'POST' });
   },
 
   async detectGameDir(): Promise<string | null> {

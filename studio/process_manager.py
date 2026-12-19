@@ -18,6 +18,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from studio.game_install import private_python_env
+
 WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_BIN_SERVER = WORKSPACE_ROOT / "bin" / "bombsquad" / ("bombsquad_server.exe" if sys.platform.startswith("win") else "bombsquad_server")
 DEFAULT_CONFIG = WORKSPACE_ROOT / "bin" / "bombsquad" / "config.toml"
@@ -97,12 +99,13 @@ class ServerProcessManager:
             run_dir = exe.parent
             env = os.environ.copy()
             env["PYTHONUNBUFFERED"] = "1"
+            env.update(private_python_env())
 
             cmd = [str(exe)]
             if exe.name == "bombsquad_server" or "server" in exe.name:
                 cfg_p = Path(self.config_path)
                 if cfg_p.exists():
-                    cmd.extend(["-c", str(cfg_p)])
+                    cmd.extend(["--config", str(cfg_p)])
 
             self.add_log("system", f"Starting server process: {' '.join(cmd)}")
             self.add_log("system", f"Working directory: {run_dir}")

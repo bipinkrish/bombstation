@@ -4,23 +4,23 @@ studio/game_assets.py — Read map art from a BombSquad install the player alrea
 BombStation never ships the game's art. This module only reads files on the
 player's own machine, and only to show them a preview.
 
-Layout (from the engine's asset-package system):
+The game stores assets as content-addressed blobs:
 
-    <game>/ba_data/manifest.json
-        {"asset_package_versions": {"<n>": {"apverid": "a-0.<package>.<ver>",
-                                             "flavor_manifests": {"<bucket>": "<hash>"}}}}
-    <root>/assets/<hash[:2]>/<hash[2:]>        content-addressed blobs
-        flavor manifest: {"e": {"<logical path>": {"<part>": {"h": "<hash>", "s": <size>}}}}
-        mesh blobs are plain .bob files
+    <root>/assets/<hash[:2]>/<hash[2:]>
 
-Blob roots are the game's own ba_data and, for packages the game downloads on
-first use, its cache folder.
+Some blobs are small JSON "flavor manifests" listing assets:
+
+    {"e": {"meshes/<name>": {"<part>": {"h": "<blob hash>", "s": <size>}}}}
+
+A mesh part is a plain .bob file. Roots searched are the game's own ba_data
+and its cache folders (the game downloads map art there the first time it runs).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,23 +28,11 @@ from typing import Any
 
 from studio.asset_parser import AssetParseError, parse_bob
 
-MAP_PACKAGE = "baclassicmapassets"
-
-# (id, label, mesh names, texture name): names from the engine's classic map assets.
-MAPS: list[tuple[str, str, tuple[str, ...], str]] = [
-    ("the_pad", "The Pad", ("the_pad_level", "the_pad_level_bottom"), "the_pad_level_color"),
-    ("courtyard", "Courtyard", ("courtyard_level", "courtyard_level_bottom"), "courtyard_level_color"),
-    ("crag_castle", "Crag Castle", ("crag_castle_level", "crag_castle_level_bottom"), "crag_castle_level_color"),
-    ("rampage", "Rampage", ("rampage_level", "rampage_level_bottom"), "rampage_level_color"),
-    ("step_right_up", "Step Right Up", ("step_right_up_level", "step_right_up_level_bottom"), "step_right_up_level_color"),
-    ("roundabout", "Roundabout", ("roundabout_level", "roundabout_level_bottom"), "roundabout_level_color"),
-    ("zig_zag", "Zig Zag", ("zig_zag_level", "zig_zag_level_bottom"), "zig_zag_level_color"),
-    ("tower_d", "Tower D", ("tower_dlevel", "tower_dlevel_bottom"), "tower_dlevel_color"),
-    ("monkey_face", "Monkey Face", ("monkey_face_level", "monkey_face_level_bottom"), "monkey_face_level_color"),
-    ("tip_top", "Tip Top", ("tip_top_level", "tip_top_level_bottom"), "tip_top_level_color"),
-]
-
 MAX_BLOB_BYTES = 64 * 1024 * 1024
+MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+HEX = re.compile(r"^[0-9a-f]{8,}$")
+MANIFEST_HEAD = re.compile(rb'\{\s*"e"\s*:')
+WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 
 
 class GameAssetError(Exception):
@@ -52,17 +40,18 @@ class GameAssetError(Exception):
 
 
 def default_game_dirs() -> list[Path]:
-    """Places a BombSquad install commonly lives."""
+    """Places a BombSquad install commonly lives, BombStation's own install first."""
     home = Path.home()
+    own = [WORKSPACE_ROOT / "bin" / "game", WORKSPACE_ROOT / "bin" / "bombsquad"]
     if sys.platform == "darwin":
-        return [
+        return own + [
             Path("/Applications/BombSquad.app/Contents/Resources"),
             home / "Applications" / "BombSquad.app" / "Contents" / "Resources",
         ]
     if sys.platform.startswith("win"):
         pf = [os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")]
-        return [Path(p) / "Steam" / "steamapps" / "common" / "BombSquad" for p in pf if p]
-    return [
+        return own + [Path(p) / "Steam" / "steamapps" / "common" / "BombSquad" for p in pf if p]
+    return own + [
         home / ".steam" / "steam" / "steamapps" / "common" / "BombSquad",
         home / ".local" / "share" / "Steam" / "steamapps" / "common" / "BombSquad",
         home / "BombSquad",
@@ -76,15 +65,22 @@ def default_cache_roots() -> list[Path]:
     home = Path.home()
     roots = [
         home / ".bombsquad" / "cache",
-        home / ".cache" / "ballisticakit",
-        home / ".cache" / "bombsquad",
-        home / "Library" / "Caches" / "BallisticaKit",
+        WORKSPACE_ROOT / "bin" / "bombsquad" / "dist" / "ba_root" / "cache",
+        home / "Library" / "Application Support" / "BombSquad" / "cache",
         home / "Library" / "Caches" / "BombSquad",
     ]
     local = os.environ.get("LOCALAPPDATA")
     if local:
-        roots += [Path(local) / "BallisticaKit" / "cache", Path(local) / "BombSquad" / "cache"]
+        roots += [Path(local) / "BombSquad" / "cache"]
     return roots
+
+
+def resolve_data_dir(path: Path) -> Path | None:
+    """Accept the install folder, a server folder or the ba_data folder itself."""
+    for candidate in (path / "ba_data", path / "dist" / "ba_data", path):
+        if (candidate / "manifest.json").is_file():
+            return candidate
+    return None
 
 
 def detect_game_dir() -> Path | None:
@@ -94,12 +90,8 @@ def detect_game_dir() -> Path | None:
     return None
 
 
-def resolve_data_dir(path: Path) -> Path | None:
-    """Accept either the install folder or its ba_data folder."""
-    for candidate in (path / "ba_data", path):
-        if (candidate / "manifest.json").is_file():
-            return candidate
-    return None
+def label_of(name: str) -> str:
+    return re.sub(r"_level$", "", name).replace("_", " ").title()
 
 
 @dataclass
@@ -120,16 +112,12 @@ class GameAssets:
         for cache in cache_roots if cache_roots is not None else default_cache_roots():
             roots.append(cache / "assets")
         self.blob_roots = [r for r in roots if r.is_dir()]
-        try:
-            self._manifest: dict[str, Any] = json.loads((data / "manifest.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise GameAssetError(f"Can't read manifest.json: {exc}") from exc
-        self._flavor_cache: dict[str, dict[str, Any]] = {}
+        self._index: dict[str, dict[str, str]] | None = None
 
     # --- Blobs ---------------------------------------------------------------
 
     def read_blob(self, digest: str) -> bytes | None:
-        if len(digest) < 3 or not all(c in "0123456789abcdef" for c in digest):
+        if not HEX.match(digest):
             return None
         for root in self.blob_roots:
             path = root / digest[:2] / digest[2:]
@@ -141,70 +129,84 @@ class GameAssets:
                 continue
         return None
 
-    # --- Packages --------------------------------------------------------------
+    def _has_blob(self, digest: str) -> bool:
+        return HEX.match(digest) is not None and any((r / digest[:2] / digest[2:]).is_file() for r in self.blob_roots)
 
-    def _package_buckets(self, package: str) -> dict[str, str]:
-        versions = self._manifest.get("asset_package_versions", {})
-        if not isinstance(versions, dict):
-            return {}
-        for entry in versions.values():
-            if isinstance(entry, dict) and package in str(entry.get("apverid", "")):
-                buckets = entry.get("flavor_manifests", {})
-                return buckets if isinstance(buckets, dict) else {}
-        return {}
+    # --- Index -----------------------------------------------------------------
 
-    def _flavor(self, digest: str) -> dict[str, Any]:
-        cached = self._flavor_cache.get(digest)
-        if cached is not None:
-            return cached
-        blob = self.read_blob(digest)
-        if blob is None:
-            return {}
-        try:
-            entries = json.loads(blob).get("e", {})
-        except (ValueError, AttributeError):
-            entries = {}
-        self._flavor_cache[digest] = entries if isinstance(entries, dict) else {}
-        return self._flavor_cache[digest]
+    def _build_index(self) -> dict[str, dict[str, str]]:
+        """Every asset name that has a blob on disk -> {part name: blob hash}."""
+        index: dict[str, dict[str, str]] = {}
+        for root in self.blob_roots:
+            for shard in root.iterdir():
+                if not shard.is_dir():
+                    continue
+                for blob in shard.iterdir():
+                    try:
+                        if blob.stat().st_size > MAX_MANIFEST_BYTES:
+                            continue
+                        with blob.open("rb") as f:
+                            if not MANIFEST_HEAD.match(f.read(24)):
+                                continue
+                        entries = json.loads(blob.read_bytes()).get("e", {})
+                    except (OSError, ValueError, AttributeError):
+                        continue
+                    if not isinstance(entries, dict):
+                        continue
+                    for name, parts in entries.items():
+                        if not isinstance(parts, dict):
+                            continue
+                        for part, info in parts.items():
+                            digest = info.get("h") if isinstance(info, dict) else None
+                            if isinstance(digest, str) and self._has_blob(digest):
+                                index.setdefault(name, {})[part] = digest
+        return index
 
-    def _entries(self, package: str, head: str) -> list[dict[str, Any]]:
-        """Flavor manifests for an asset type, preferring desktop flavors."""
-        buckets = self._package_buckets(package)
-        names = sorted((n for n in buckets if n.startswith(head + "/")), key=lambda n: ("desktop" not in n, n))
-        return [self._flavor(str(buckets[n])) for n in names]
+    @property
+    def index(self) -> dict[str, dict[str, str]]:
+        if self._index is None:
+            self._index = self._build_index()
+        return self._index
 
-    def find_blob(self, package: str, head: str, name: str) -> bytes | None:
-        for entries in self._entries(package, head):
-            parts = entries.get(f"{head}/{name}")
-            if not isinstance(parts, dict):
-                continue
-            for part in parts.values():
-                digest = part.get("h") if isinstance(part, dict) else None
-                data = self.read_blob(digest) if isinstance(digest, str) else None
-                if data is not None:
-                    return data
+    def find_blob(self, name: str) -> bytes | None:
+        parts = self.index.get(name)
+        if not parts:
+            return None
+        for digest in parts.values():
+            data = self.read_blob(digest)
+            if data is not None:
+                return data
         return None
 
     # --- Maps --------------------------------------------------------------------
 
     def available_maps(self) -> list[MapInfo]:
+        """Maps whose top mesh is on disk; the color texture is optional."""
         maps = []
-        for map_id, label, meshes, texture in MAPS:
-            if all(self.find_blob(MAP_PACKAGE, "meshes", m) is not None for m in meshes):
-                maps.append(MapInfo(map_id, label, list(meshes), texture))
+        for name in sorted(self.index):
+            if not (name.startswith("meshes/") and name.endswith("_level")):
+                continue
+            base = name.removeprefix("meshes/")
+            texture = f"textures/{base}_color"
+            meshes = [base] + ([f"{base}_bottom"] if f"meshes/{base}_bottom" in self.index else [])
+            maps.append(MapInfo(base, label_of(base), meshes, texture.removeprefix("textures/")))
         return maps
+
+    def _map(self, map_id: str) -> MapInfo:
+        for info in self.available_maps():
+            if info.id == map_id:
+                return info
+        raise GameAssetError("That map isn't in the game folder or cache")
 
     def map_mesh(self, map_id: str) -> dict[str, Any]:
         """All meshes of a map merged into one set of arrays."""
-        spec = next((m for m in MAPS if m[0] == map_id), None)
-        if spec is None:
-            raise GameAssetError("Unknown map")
+        info = self._map(map_id)
         positions: list[float] = []
         normals: list[float] = []
         uvs: list[float] = []
         indices: list[int] = []
-        for mesh in spec[2]:
-            blob = self.find_blob(MAP_PACKAGE, "meshes", mesh)
+        for mesh in info.meshes:
+            blob = self.find_blob(f"meshes/{mesh}")
             if blob is None:
                 raise GameAssetError(f"{mesh} isn't in the game folder or cache")
             try:
@@ -219,14 +221,16 @@ class GameAssets:
         return {"positions": positions, "normals": normals, "uvs": uvs, "indices": indices}
 
     def map_texture(self, map_id: str) -> bytes | None:
-        spec = next((m for m in MAPS if m[0] == map_id), None)
-        return self.find_blob(MAP_PACKAGE, "textures", spec[3]) if spec else None
+        try:
+            info = self._map(map_id)
+        except GameAssetError:
+            return None
+        return self.find_blob(f"textures/{info.texture}")
 
     def status(self) -> dict[str, Any]:
-        maps = self.available_maps()
         return {
             "found": True,
             "directory": str(self.data_dir.parent),
-            "maps": [{"id": m.id, "label": m.label} for m in maps],
+            "maps": [{"id": m.id, "label": m.label} for m in self.available_maps()],
             "cache_searched": [str(r.parent) for r in self.blob_roots[1:]],
         }

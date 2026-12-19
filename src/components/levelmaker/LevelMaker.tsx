@@ -6,6 +6,7 @@ import {
   FilePlus2,
   Focus,
   Gamepad2,
+  Play,
   Loader2,
   Moon,
   Redo2,
@@ -20,6 +21,8 @@ import { TOOLS, Toolbar } from './Toolbar';
 import { Viewport } from './Viewport';
 import { PRESETS } from './presets';
 import { THEMES } from './palette';
+import { api } from '../../services/api';
+import { useGameInstall } from '../../services/useGameInstall';
 import { useGameBackdrop } from './useGameBackdrop';
 import { useLevelMaker } from './useLevelMaker';
 import type { ThemeId } from './types';
@@ -41,6 +44,11 @@ function isTyping(target: EventTarget | null): boolean {
 export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
   const maker = useLevelMaker({ modsPath, notify: showToast });
   const game = useGameBackdrop();
+  const gameInstall = useGameInstall(async () => {
+    const found = await api.detectGameDir();
+    if (found) game.chooseDir(found);
+    showToast('Game installed');
+  });
   const { level, problems } = maker;
   const [menuOpen, setMenuOpen] = useState(false);
   const [gameOpen, setGameOpen] = useState(false);
@@ -173,7 +181,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
               >
                 <Gamepad2 size={15} />
               </button>
-              {gameOpen && <GamePanel game={game} />}
+              {gameOpen && <GamePanel game={game} install={gameInstall} />}
             </div>
 
             <div className="lm-menu" ref={menuRef}>
@@ -213,6 +221,16 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
               {maker.installing ? <Loader2 size={14} className="mm-spin" /> : <Download size={14} />}
               <span>Install</span>
             </button>
+            {gameInstall.status?.game_installed && (
+              <button
+                className="macos-icon-btn"
+                onClick={() => void gameInstall.launch().then(showToast)}
+                title="Play"
+                aria-label="Play"
+              >
+                <Play size={15} />
+              </button>
+            )}
           </div>
         </div>
 

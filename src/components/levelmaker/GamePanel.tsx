@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { FolderOpen, Loader2, Search } from 'lucide-react';
 import { api } from '../../services/api';
+import type { GameInstall } from '../../services/useGameInstall';
+import { InstallGame } from '../InstallGame';
 import type { useGameBackdrop } from './useGameBackdrop';
 
 type GameBackdrop = ReturnType<typeof useGameBackdrop>;
 
-export function GamePanel({ game }: { game: GameBackdrop }) {
+export function GamePanel({ game, install }: { game: GameBackdrop; install: GameInstall }) {
   const [text, setText] = useState(game.dir);
 
   useEffect(() => setText(game.dir), [game.dir]);
@@ -46,6 +48,10 @@ export function GamePanel({ game }: { game: GameBackdrop }) {
           <Search size={15} />
         </button>
       </div>
+
+      {install.status && !install.status.game_installed && install.status.game_available && !game.status && (
+        <InstallGame install={install} />
+      )}
 
       {game.error && <p className="lm-game-error">{game.error}</p>}
 

@@ -821,3 +821,24 @@ button {
 .mcp-tools li:hover { background-color: rgba(255, 255, 255, 0.06); }
 .mcp-tool-name { font-size: 13px; color: var(--text-primary); }
 .mcp-tool-desc { font-size: 13px; color: var(--text-muted); }
+
+/* ---- Game install ---------------------------------------------------------- */
+.install-game { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.install-progress {
+  width: 240px;
+  height: 12px;
+  border-radius: var(--radius-full);
+  background: var(--bg-input, rgba(0, 0, 0, 0.3));
+  box-shadow: var(--clay-sunken);
+  overflow: hidden;
+}
+.install-progress > div {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--clay-sheen), var(--clay-noise), var(--clay-green);
+  transition: width 0.3s ease;
+}
+.install-step { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.install-error { color: var(--accent-amber); font-size: 13px; text-align: center; max-width: 300px; user-select: text; }
+.install-note { color: var(--text-muted); font-size: 13px; text-align: center; max-width: 300px; }
+.console-view-empty { display: flex; align-items: center; justify-content: center; height: 100%; }

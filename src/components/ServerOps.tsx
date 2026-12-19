@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { FolderOpen, ExternalLink, Search, Trash2, Play, Square, RotateCw, CornerDownLeft } from 'lucide-react';
 import { api, PresetsData, LogEntry, ServerStatus } from '../services/api';
+import { useGameInstall } from '../services/useGameInstall';
+import { InstallGame } from './InstallGame';
 
 interface ServerOpsProps {
   executable: string;
@@ -100,8 +102,20 @@ export const ServerOps: React.FC<ServerOpsProps> = ({
   const [commandInput, setCommandInput] = useState('');
   const terminalEndRef = useRef<HTMLDivElement>(null);
 
+  const refreshPresets = () => api.getPresets().then(setPresets).catch(console.error);
+
+  const install = useGameInstall((done) => {
+    setExecutable(done.server_path);
+    void refreshPresets();
+    showToast('Game installed');
+  });
+  const needsInstall =
+    install.status !== null &&
+    !install.status.server_installed &&
+    (!executable || executable === install.status.server_path);
+
   useEffect(() => {
-    api.getPresets().then(setPresets).catch(console.error);
+    void refreshPresets();
   }, []);
 
   useEffect(() => {
@@ -202,6 +216,11 @@ export const ServerOps: React.FC<ServerOpsProps> = ({
         </div>
 
         <div className="console-view custom-scroll">
+          {needsInstall && filteredLogs.length === 0 && (
+            <div className="console-view-empty">
+              <InstallGame install={install} />
+            </div>
+          )}
           {filteredLogs.map((item) => (
             <div key={item.id} className={`log-line ${item.severity}`}>
               <span className="log-time">{item.timestamp}</span>

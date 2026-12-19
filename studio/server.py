@@ -38,6 +38,7 @@ from studio.config_manager import (
     generate_toml,
 )
 from studio.game_assets import GameAssetError, GameAssets, detect_game_dir
+from studio.game_install import GAME_DIR, game_executable, game_installed, installer, private_python_env
 from studio.level_export import LevelError, export_level
 from studio.validator import validate_ballistica_code
 from studio.process_manager import (
@@ -285,6 +286,34 @@ class CustomCharacterPlugin(babase.Plugin):
     ]
 
 
+def launch_game() -> tuple[bool, str]:
+    """Start the installed game, detached so it outlives BombStation."""
+    exe = game_executable()
+    if exe is None or not game_installed():
+        return False, "Install the game first"
+    env = {**os.environ, **private_python_env()}
+    log_path = GAME_DIR / "launch.log"
+    kwargs: dict[str, Any] = {"cwd": str(GAME_DIR), "env": env, "stdin": subprocess.DEVNULL}
+    if sys.platform.startswith("win"):
+        kwargs["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        with log_path.open("wb") as log:
+            process = subprocess.Popen([str(exe)], stdout=log, stderr=subprocess.STDOUT, **kwargs)
+            try:
+                process.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                return True, "Game started"
+    except OSError as exc:
+        return False, f"Couldn't start the game: {exc}"
+    output = log_path.read_text(encoding="utf-8", errors="replace")
+    missing = re.search(r"error while loading shared libraries: (\S+):", output)
+    if missing:
+        return False, f"The game needs {missing.group(1)}. Install it with your package manager"
+    return False, (output.strip().splitlines() or ["The game closed right away"])[-1][:200]
+
+
 class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
     """HTTP Request Handler dispatching REST API calls and serving static assets."""
 
@@ -445,6 +474,10 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.send_json(200, {"executables": executables, "plugin_targets": plugin_targets, "configs": configs})
             return
 
+        if path == "/api/game/install":
+            self.send_json(200, installer.status())
+            return
+
         if path.startswith("/api/game/"):
             self.handle_game_asset(path, query)
             return
@@ -518,6 +551,16 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urllib.parse.urlparse(self.path).path
+
+        if path == "/api/game/install":
+            installer.start()
+            self.send_json(200, installer.status())
+            return
+
+        if path == "/api/game/launch":
+            ok, message = launch_game()
+            self.send_json(200 if ok else 400, {"success": ok, "message": message})
+            return
 
         if path == "/api/server/start":
             body = self.read_json_body()

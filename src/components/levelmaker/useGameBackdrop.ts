@@ -30,7 +30,7 @@ export function useGameBackdrop() {
       const result = await api.getGameStatus(next.trim());
       if (id !== request.current) return;
       setStatus(result);
-      if (result.maps.length === 0) setError('No maps found. Start the game once so it downloads them');
+      if (result.maps.length === 0) setError('No maps yet. Play the game once so it downloads them');
     } catch (err) {
       if (id !== request.current) return;
       setStatus(null);
@@ -40,6 +40,23 @@ export function useGameBackdrop() {
 
   useEffect(() => {
     void check(dir);
+  }, [check, dir]);
+
+  useEffect(() => {
+    if (dir) return;
+    void api.detectGameDir().then((found) => {
+      if (found) {
+        setDir(found);
+        localStorage.setItem(DIR_KEY, found);
+      }
+    });
+  }, [dir]);
+
+  // The game downloads its maps the first time it runs, so look again when the user comes back.
+  useEffect(() => {
+    const onFocus = () => void check(dir);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [check, dir]);
 
   const chooseDir = useCallback((next: string) => {
