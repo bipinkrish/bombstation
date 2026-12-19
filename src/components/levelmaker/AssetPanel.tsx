@@ -9,6 +9,8 @@ import {
   Layers,
   Pencil,
   Plus,
+  RefreshCw,
+  Wand2,
   Shapes,
   TriangleRight,
   User,
@@ -18,7 +20,7 @@ import type { GamePiece } from '../../services/api';
 import { assetDrag } from './assetDrag';
 import { MODES, objectKey } from './modes';
 import { NumberField } from './NumberField';
-import { POWERUP_TYPES, RANDOM_POWER } from './powerups';
+import { CYCLE_POWER, POWERUP_TYPES, RANDOM_POWER } from './powerups';
 import type { ThumbnailMap } from './sceneController';
 import type { Asset, Brush, CustomPowerup, MarkerKind, Mode, Team, Tool } from './types';
 
@@ -36,6 +38,7 @@ interface AssetPanelProps {
   onPickMarker: (kind: MarkerKind, team: Team, power?: string) => void;
   onPickPiece: (id: string) => void;
   onPickShape: (kind: 'box' | 'ramp') => void;
+  onFill: () => void;
   onSavePowerup: (powerup: CustomPowerup) => void;
   onDeletePowerup: (id: string) => void;
 }
@@ -167,6 +170,7 @@ export function AssetPanel({
   onPickMarker,
   onPickPiece,
   onPickShape,
+  onFill,
   onSavePowerup,
   onDeletePowerup,
 }: AssetPanelProps) {
@@ -197,13 +201,13 @@ export function AssetPanel({
       />
     ));
 
-  const powerTile = (power: string, label: string, look: string) => (
+  const powerTile = (power: string, label: string, look: string, icon: LucideIcon = Gift) => (
     <Tile
       key={power}
       asset={{ type: 'marker', kind: 'powerup', team: null, power }}
       label={label}
       image={thumbnails[`power:${look}`]}
-      icon={Gift}
+      icon={icon}
       active={tool === 'powerup' && brush.power === power}
       onPick={() => onPickMarker('powerup', null, power)}
     />
@@ -228,6 +232,12 @@ export function AssetPanel({
 
       {category === 'powerups' && draft ? null : (
       <div className="lm-grid">
+        {category === 'game' && (
+          <button className="macos-btn lm-fill" onClick={onFill} title="Add spawns and powerups where there is room">
+            <Wand2 size={14} />
+            <span>Auto fill</span>
+          </button>
+        )}
         {category === 'game' &&
           (MODES.find((m) => m.id === mode) ?? MODES[0]).objects.map(({ kind, team, label }) => (
             <Tile
@@ -243,6 +253,7 @@ export function AssetPanel({
 
         {category === 'powerups' && (
           <>
+            {powerTile(CYCLE_POWER, 'Cycle', 'none', RefreshCw)}
             {powerTile(RANDOM_POWER, 'Random', 'triple_bombs')}
             {POWERUP_TYPES.map((t) => powerTile(t.id, t.label, t.id))}
             {powerups.map((p) => (

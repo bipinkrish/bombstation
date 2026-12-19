@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../services/api';
 import { LEGACY_MODES, inferMode } from './modes';
-import { DIRS, clampCoord, findProblems, newId, ridersOf, turnPatch, withMode } from './ops';
+import { DIRS, autoFill, clampCoord, findProblems, newId, ridersOf, turnPatch, withMode } from './ops';
 import { createLevel, type PresetId } from './presets';
 import type { Block, Brush, CustomPowerup, Level, Marker, MarkerKind, Mode, Selection, ThemeId, Tool, Team } from './types';
 
@@ -49,7 +49,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   const [history, setHistory] = useState<History>(() => ({ past: [], present: loadSaved(), future: [] }));
   const [tool, setToolState] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
-  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z', piece: null, team: 'auto', power: 'random' });
+  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z', piece: null, team: 'auto', power: 'cycle' });
   const [installing, setInstalling] = useState(false);
   const [frameToken, setFrameToken] = useState(0);
 
@@ -117,7 +117,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   }, []);
 
   /** Arm a spawn, flag, powerup or TNT with a specific team. */
-  const pickMarker = useCallback((kind: MarkerKind, team: Team, power = 'random') => {
+  const pickMarker = useCallback((kind: MarkerKind, team: Team, power = 'cycle') => {
     setToolState(kind);
     setBrush((b) => ({ ...b, team, power }));
     setSelection(null);
@@ -151,7 +151,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
         team,
         ...at,
         ...(kind === 'goal' ? { w: 3, h: 2.5, d: 6 } : {}),
-        ...(kind === 'powerup' ? { power: opts.power ?? 'random' } : {}),
+        ...(kind === 'powerup' ? { power: opts.power ?? 'cycle' } : {}),
       };
       commit((l) => ({ ...l, markers: [...l.markers, marker] }));
       setSelection({ type: 'marker', id: marker.id });
@@ -245,6 +245,8 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
     patchBlock(block.id, turnPatch(block, DIRS[(DIRS.indexOf(block.dir) + 1) % DIRS.length]));
   }, [selection, level, patchBlock]);
 
+  const fillLevel = useCallback(() => commit((l) => autoFill(l)), [commit]);
+
   const setIce = useCallback((ice: boolean) => commit((l) => ({ ...l, ice })), [commit]);
 
   const savePowerup = useCallback(
@@ -326,6 +328,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
     pickMarker,
     setMode,
     setIce,
+    fillLevel,
     savePowerup,
     deletePowerup,
     setBrush,

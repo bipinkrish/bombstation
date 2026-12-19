@@ -3,7 +3,7 @@ import { NumberField } from './NumberField';
 import { MATERIALS, TEAM_COLORS } from './palette';
 import { DIRS, turnPatch } from './ops';
 import type { GamePiece } from '../../services/api';
-import { POWERUP_TYPES, RANDOM_POWER } from './powerups';
+import { CYCLE_POWER, POWERUP_TYPES, RANDOM_POWER } from './powerups';
 import type { CustomPowerup, Block, Brush, Dir, Level, Marker, Selection, Team, Tool } from './types';
 
 interface InspectorProps {
@@ -160,6 +160,7 @@ export function Inspector({
             onKeyDown={(e) => e.stopPropagation()}
             aria-label="Powerup"
           >
+            <option value={CYCLE_POWER}>Cycle through</option>
             <option value={RANDOM_POWER}>Random</option>
             {POWERUP_TYPES.map((t) => (
               <option key={t.id} value={t.id}>
@@ -172,6 +173,32 @@ export function Inspector({
               </option>
             ))}
           </select>
+        )}
+        {marker.kind === 'powerup' && marker.power === CYCLE_POWER && (
+          <div className="lm-chips" aria-label="Takes turns">
+            {[...POWERUP_TYPES.map((t) => ({ id: t.id as string, label: t.label as string })), ...powerups.map((p) => ({ id: p.id, label: p.name }))].map(
+              ({ id, label }) => {
+                const all = !marker.cycle || marker.cycle.length === 0;
+                const on = all || marker.cycle!.includes(id);
+                return (
+                  <button
+                    key={id}
+                    className={`lm-chip ${on ? 'active' : ''}`}
+                    aria-pressed={on}
+                    onClick={() => {
+                      const base = all
+                        ? [...POWERUP_TYPES.map((t) => t.id as string), ...powerups.map((p) => p.id)]
+                        : marker.cycle!;
+                      const next = base.includes(id) ? base.filter((c) => c !== id) : [...base, id];
+                      if (next.length > 0) onPatchMarker(marker.id, { cycle: next });
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              },
+            )}
+          </div>
         )}
         {teams && (
           <div className="lm-teams" role="radiogroup" aria-label="Team">

@@ -430,6 +430,7 @@ class GameAssets:
         add("flag", "red", "flag2")
         for key in numbered("powerup_spawn"):
             add("powerup", None, key)
+            markers[-1]["power"] = "cycle"
         for key in numbered("tnt"):
             add("tnt", None, key)
         both_flags = "flag1" in points and "flag2" in points

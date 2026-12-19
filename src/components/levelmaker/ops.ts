@@ -112,6 +112,48 @@ export function withMode(level: Level, mode: Mode): Level {
   return { ...next, markers: [...level.markers, ...added] };
 }
 
+/**
+ * Top up spawns and powerup spots on the level's own blocks, spread as far from everything else as possible.
+ * Team modes get three spawns per team (blue on the left half, red on the right); the rest get six.
+ */
+export function autoFill(level: Level): Level {
+  const spots: { x: number; y: number; z: number }[] = [];
+  for (const b of level.blocks) {
+    if (b.kind !== 'box') continue;
+    for (let x = b.x - b.w / 2 + 1; x <= b.x + b.w / 2 - 1 + 1e-6; x += 2) {
+      for (let z = b.z - b.d / 2 + 1; z <= b.z + b.d / 2 - 1 + 1e-6; z += 2) {
+        const top = b.y + b.h;
+        if (Math.abs((surfaceY(level, x, z) ?? -1) - top) < 0.05) spots.push({ x: round3(x), y: round3(top), z: round3(z) });
+      }
+    }
+  }
+  if (spots.length === 0) return level;
+  const xs = spots.map((s) => s.x).sort((a, b) => a - b);
+  const middle = xs[Math.floor(xs.length / 2)];
+  const used: { x: number; z: number }[] = level.markers.map((m) => ({ x: m.x, z: m.z }));
+  const added: Marker[] = [];
+
+  const take = (pool: typeof spots, kind: 'spawn' | 'powerup', team: Team) => {
+    const free = pool.filter((s) => !used.some((u) => Math.hypot(u.x - s.x, u.z - s.z) < 1.5));
+    const distance = (s: { x: number; z: number }) =>
+      used.reduce((least, u) => Math.min(least, Math.hypot(u.x - s.x, u.z - s.z)), 999);
+    const best = free.sort((a, b) => distance(b) - distance(a))[0];
+    if (!best) return;
+    used.push(best);
+    added.push({ id: newId(), kind, team, x: best.x, y: best.y, z: best.z, ...(kind === 'powerup' ? { power: 'cycle' } : {}) });
+  };
+
+  const countOf = (kind: string, team: Team) => level.markers.filter((m) => m.kind === kind && m.team === team).length;
+  if (level.mode === 'ctf' || level.mode === 'goals' || level.mode === 'zone') {
+    for (let i = countOf('spawn', 'blue'); i < 3; i++) take(spots.filter((s) => s.x <= middle), 'spawn', 'blue');
+    for (let i = countOf('spawn', 'red'); i < 3; i++) take(spots.filter((s) => s.x > middle), 'spawn', 'red');
+  } else {
+    for (let i = level.markers.filter((m) => m.kind === 'spawn').length; i < 6; i++) take(spots, 'spawn', null);
+  }
+  for (let i = level.markers.filter((m) => m.kind === 'powerup').length; i < 4; i++) take(spots, 'powerup', null);
+  return added.length === 0 ? level : { ...level, markers: [...level.markers, ...added] };
+}
+
 export interface Problem {
   severity: 'error' | 'warning';
   message: string;

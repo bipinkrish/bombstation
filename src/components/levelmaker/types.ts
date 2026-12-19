@@ -31,6 +31,8 @@ export interface Marker {
   z: number;
   /** For powerups: 'random', one of the game's types, or the id of a custom powerup. */
   power?: string;
+  /** For cycling powerups: which ones take turns; all of them when empty. */
+  cycle?: string[];
   /** Size of a goal zone. */
   w?: number;
   h?: number;

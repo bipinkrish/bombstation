@@ -11,7 +11,7 @@ A design is JSON:
       "powerups": [{"id", "name", "look", "effects": [...], "respawn"}],
       "blocks": [{"kind": "box" | "ramp" | "piece", "x", "y", "z", "w", "h", "d",
                   "mat": 0-4, "dir": "+x" | "-x" | "+z" | "-z", "piece": "<map>:<n>"}],
-      "markers": [{"kind": "spawn" | "flag" | "powerup" | "tnt" | "goal", "w", "h", "d" (goal only), "power" (powerup only),
+      "markers": [{"kind": "spawn" | "flag" | "powerup" | "tnt" | "goal", "w", "h", "d" (goal only), "power" (powerup only: "random", "cycle", a game type or a custom id), "cycle" (list of ids a cycling spot rotates through),
                    "x", "y", "z", "team": "blue" | "red" | "center"}]
     }
 
@@ -50,6 +50,9 @@ BUILTIN_POWERUPS = (
     "triple_bombs", "ice_bombs", "punch", "impact_bombs", "land_mines", "sticky_bombs", "shield", "health", "curse",
 )
 DEFAULT_RESPAWN = 20.0
+# A spot set to "cycle" shows each powerup in turn: a new one this long after pickup, or after this long if nobody takes it.
+CYCLE_RESPAWN = 10.0
+CYCLE_ROTATE = 15.0
 MAX_SIZE = 200.0
 MAX_COORD = 500.0
 
@@ -148,9 +151,19 @@ def _clean_powerups(raw: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _cycle(value: Any, powerups: list[dict[str, Any]], index: int) -> list[str]:
+    """The powerups a cycling spot rotates through; everything available when none are chosen."""
+    allowed = list(BUILTIN_POWERUPS) + [p["id"] for p in powerups]
+    if not isinstance(value, list) or not value:
+        return allowed
+    if any(v not in allowed for v in value):
+        raise LevelError(f"Marker {index}: unknown powerup in the cycle")
+    return list(dict.fromkeys(value))
+
+
 def _power(value: Any, powerups: list[dict[str, Any]], index: int) -> str:
-    if value in (None, "random"):
-        return "random"
+    if value in (None, "random", "cycle"):
+        return value or "random"
     if value in BUILTIN_POWERUPS or any(p["id"] == value for p in powerups):
         return str(value)
     raise LevelError(f"Marker {index}: unknown powerup")
@@ -215,7 +228,11 @@ def _clean(level: dict[str, Any]) -> dict[str, Any]:
                 "x": _number(m.get("x"), f"Marker {i} x", -MAX_COORD, MAX_COORD),
                 "y": _number(m.get("y"), f"Marker {i} y", -MAX_COORD, MAX_COORD),
                 "z": _number(m.get("z"), f"Marker {i} z", -MAX_COORD, MAX_COORD),
-                **({"power": _power(m.get("power"), powerups, i)} if kind == "powerup" else {}),
+                **(
+                    {"power": _power(m.get("power"), powerups, i), "cycle": _cycle(m.get("cycle"), powerups, i)}
+                    if kind == "powerup"
+                    else {}
+                ),
                 **(
                     {
                         axis: _number(m.get(axis, default), f"Goal {i} size", 0.5, 60.0)
@@ -490,20 +507,42 @@ def _points(markers: list[dict[str, Any]]) -> dict[str, tuple[float, float, floa
 
 
 def _fixed_powerups(clean: dict[str, Any]) -> str:
-    """Powerup spots that always give the same thing: (position, box look, effects, respawn seconds)."""
+    """Spots the plugin looks after: (position, steps, respawn, rotate); steps are (box look, effects) shown in turn."""
     custom = {p["id"]: p for p in clean["powerups"]}
+
+    def step(power: str) -> tuple[str, tuple[str, ...]]:
+        if power in custom:
+            return custom[power]["look"], tuple(custom[power]["effects"])
+        return power, (power,)
+
     rows = []
     for m in clean["markers"]:
         if m["kind"] != "powerup" or m["power"] == "random":
             continue
-        x, y, z = (m["x"], m["y"] + MARKER_LIFT["powerup"], m["z"])
-        if m["power"] in custom:
-            c = custom[m["power"]]
-            look, effects, respawn = c["look"], c["effects"], c["respawn"]
+        pos = _tuple((m["x"], m["y"] + MARKER_LIFT["powerup"], m["z"]))
+        if m["power"] == "cycle":
+            steps = tuple(step(p) for p in m["cycle"])
+            respawn, rotate = CYCLE_RESPAWN, CYCLE_ROTATE
         else:
-            look, effects, respawn = m["power"], [m["power"]], DEFAULT_RESPAWN
-        rows.append(f"    ({_tuple((x, y, z))}, {look!r}, {tuple(effects)!r}, {_fmt(respawn)}),\n")
+            steps = (step(m["power"]),)
+            respawn = custom[m["power"]]["respawn"] if m["power"] in custom else DEFAULT_RESPAWN
+            rotate = 0.0
+        rows.append(f"    ({pos}, {steps!r}, {_fmt(respawn)}, {_fmt(rotate)}),\n")
     return "(\n" + "".join(rows) + ")"
+
+
+def _team_spawns(markers: list[dict[str, Any]]) -> str:
+    """Every spawn a team can start from, so the plugin can rotate through them."""
+    spawns = [m for m in markers if m["kind"] == "spawn"]
+
+    def pos(m: dict[str, Any]) -> tuple[float, float, float]:
+        return (m["x"], m["y"] + MARKER_LIFT["spawn"], m["z"])
+
+    blue = [m for m in spawns if m["team"] == "blue"]
+    red = [m for m in spawns if m["team"] == "red"]
+    other = [m for m in spawns if m["team"] not in ("blue", "red")]
+    teams = (blue or other or spawns, red or other or spawns)
+    return "(\n" + "".join(f"    ({', '.join(_tuple(pos(m)) for m in team)},),\n" for team in teams) + ")"
 
 
 def _goals(markers: list[dict[str, Any]]) -> dict[str, tuple[float, ...]]:
@@ -550,6 +589,7 @@ MAP_TEMPLATE = '''# ba_meta require api 9
 """{name}: a map built with BombStation."""
 from __future__ import annotations
 
+import random
 from typing import Any
 
 import babase
@@ -560,8 +600,11 @@ from bascenev1lib.gameutils import SharedObjects
 PARTS = {parts}
 COLLISION = {collision!r}
 ICE = {ice!r}
-# Powerup spots that always hold the same thing: (position, box look, effects, seconds until a new one appears).
+# Powerup spots the map looks after: (position, ((box look, effects), ...) shown in turn, seconds until a new one
+# appears after pickup, seconds before an untouched one is swapped for the next; 0 = never).
 FIXED_POWERUPS = {fixed}
+# Where each team can start; players are placed on the one with the most room around it.
+TEAM_SPAWNS = {spawns}
 THEME = {theme}
 
 
@@ -602,20 +645,30 @@ def _start_powerup_spots() -> list[Any]:
             return super().handlemessage(msg)
 
     class Spot:
-        def __init__(self, position: Any, look: str, effects: tuple[str, ...], respawn: float) -> None:
-            self.position, self.look, self.effects, self.respawn = position, look, effects, respawn
+        def __init__(self, position: Any, steps: Any, respawn: float, rotate: float) -> None:
+            self.position, self.steps, self.respawn, self.rotate = position, steps, respawn, rotate
             self.box: Any = None
+            self.index = 0
             self.waited = respawn
+            self.age = 0.0
             self.timer = bs.Timer(0.5, bs.WeakCallStrict(self.tick), repeat=True)
 
         def tick(self) -> None:
             if self.box is not None and self.box.node:
+                self.age += 0.5
+                if self.rotate and self.age >= self.rotate:
+                    self.box.handlemessage(bs.DieMessage(immediate=True))
+                    self.box = None
+                    self.waited = self.respawn
                 return
             self.box = None
             self.waited += 0.5
             if self.waited >= self.respawn:
                 self.waited = 0.0
-                self.box = Box(self.position, self.look, self.effects)
+                self.age = 0.0
+                look, effects = self.steps[self.index % len(self.steps)]
+                self.index += 1
+                self.box = Box(self.position, look, effects)
 
     return [Spot(*spot) for spot in FIXED_POWERUPS]
 
@@ -646,8 +699,27 @@ class LevelMap(bs.Map):
             'ice': _ice_material(),
         }}
 
+    def get_start_position(self, team_index: int) -> Any:
+        spots = TEAM_SPAWNS[team_index % 2] if TEAM_SPAWNS else ()
+        if not spots:
+            return super().get_start_position(team_index)
+        try:
+            taken = [p.position for p in bs.getactivity().players if p.is_alive()]
+        except Exception:
+            taken = []
+        start = self._spawn_turn.get(team_index, 0)
+        self._spawn_turn[team_index] = start + 1
+        best, best_room = spots[start % len(spots)], -1.0
+        for step in range(len(spots)):
+            spot = spots[(start + step) % len(spots)]
+            room = min((float((babase.Vec3(spot) - other).length()) for other in taken), default=999.0)
+            if room > best_room:
+                best, best_room = spot, room
+        return (best[0] + random.uniform(-0.5, 0.5), best[1], best[2] + random.uniform(-0.5, 0.5))
+
     def __init__(self) -> None:
         super().__init__()
+        self._spawn_turn: dict[int, int] = {{}}
         shared = SharedObjects.get()
         data = self.preloaddata
         self.node = bs.newnode(
@@ -758,6 +830,7 @@ def build_level(level: dict[str, Any], assets: Any = None) -> dict[str, Any]:
         collision=slug,
         ice=clean["ice"],
         fixed=_fixed_powerups(clean),
+        spawns=_team_spawns(clean["markers"]),
         theme="{\n" + "".join(f"    {k!r}: {_tuple(v)},\n" for k, v in theme.items()) + "}",
         points=render_points(),
         boxes="{\n        'area_of_interest_bounds': "

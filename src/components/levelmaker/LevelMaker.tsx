@@ -360,6 +360,7 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
             maker.setTool('piece');
           }}
           onPickShape={maker.setTool}
+          onFill={maker.fillLevel}
           onSavePowerup={maker.savePowerup}
           onDeletePowerup={maker.deletePowerup}
         />

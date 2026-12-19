@@ -429,3 +429,5 @@
 }
 
 .lm-menu-divider { height: 1px; margin: 4px 8px; background: var(--border-subtle); }
+
+.lm-fill { grid-column: 1 / -1; justify-content: center; }

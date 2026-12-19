@@ -131,6 +131,22 @@ class SportsTest(unittest.TestCase):
         self.assertIn("['hockey', 'melee']", source)
 
 
+class SpawnCyclingTest(unittest.TestCase):
+    def test_every_spawn_a_team_has_is_listed(self):
+        markers = [
+            {"kind": "spawn", "x": -5, "y": 1, "z": 0, "team": "blue"},
+            {"kind": "spawn", "x": -5, "y": 1, "z": 4, "team": "blue"},
+            {"kind": "spawn", "x": 5, "y": 1, "z": 0, "team": "red"},
+        ]
+        source = build_level({**LEVEL, "mode": "ffa", "markers": markers})["python"]
+        self.assertIn("TEAM_SPAWNS = (\n    ((-5, 1.4, 0), (-5, 1.4, 4),),\n    ((5, 1.4, 0),),\n)", source)
+
+    def test_neutral_spawns_are_shared_by_both_teams(self):
+        markers = [{"kind": "spawn", "x": 1, "y": 1, "z": 1, "team": None}, {"kind": "spawn", "x": 2, "y": 1, "z": 2, "team": None}]
+        source = build_level({**LEVEL, "mode": "ffa", "markers": markers})["python"]
+        self.assertEqual(source.count("((1, 1.4, 1), (2, 1.4, 2),),"), 2)
+
+
 class PowerupTest(unittest.TestCase):
     BASE = [LEVEL["markers"][0]]
 
@@ -144,7 +160,7 @@ class PowerupTest(unittest.TestCase):
 
     def test_a_chosen_type_becomes_a_fixed_spot(self):
         source = self.python_for([{"kind": "powerup", "x": 1, "y": 1, "z": 2, "team": None, "power": "shield"}])
-        self.assertIn("((1, 2, 2), 'shield', ('shield',), 20)", source)
+        self.assertIn("((1, 2, 2), (('shield', ('shield',)),), 20, 0)", source)
         self.assertNotIn("(1, 2, 2),\n        'flag", source)
 
     def test_without_random_drops_the_default_ones_are_parked_out_of_bounds(self):
@@ -155,8 +171,20 @@ class PowerupTest(unittest.TestCase):
         custom = [{"id": "mega", "name": "Mega", "look": "punch", "effects": ["shield", "punch", "health"], "respawn": 12}]
         marker = {"kind": "powerup", "x": 0, "y": 1, "z": 0, "team": None, "power": "mega"}
         source = self.python_for([marker], custom)
-        self.assertIn("'punch', ('shield', 'punch', 'health'), 12)", source)
+        self.assertIn("(('punch', ('shield', 'punch', 'health')),), 12, 0)", source)
         compile(source, "level.py", "exec")
+
+    def test_a_cycling_spot_rotates_through_everything_by_default(self):
+        custom = [{"id": "mega", "name": "Mega", "look": "punch", "effects": ["shield", "health"], "respawn": 12}]
+        source = self.python_for([{"kind": "powerup", "x": 0, "y": 1, "z": 0, "team": None, "power": "cycle"}], custom)
+        self.assertIn("('triple_bombs', ('triple_bombs',)), ('ice_bombs'", source)
+        self.assertIn("('punch', ('shield', 'health'))), 10, 15)", source)
+
+    def test_a_cycling_spot_can_be_limited(self):
+        source = self.python_for([{"kind": "powerup", "x": 0, "y": 1, "z": 0, "team": None, "power": "cycle", "cycle": ["shield", "health"]}])
+        self.assertIn("(('shield', ('shield',)), ('health', ('health',))), 10, 15)", source)
+        with self.assertRaises(LevelError):
+            self.python_for([{"kind": "powerup", "x": 0, "y": 1, "z": 0, "team": None, "power": "cycle", "cycle": ["fly"]}])
 
     def test_bad_powerups_are_rejected(self):
         with self.assertRaises(LevelError):

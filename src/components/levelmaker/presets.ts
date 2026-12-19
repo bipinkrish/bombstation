@@ -20,7 +20,7 @@ const ramp = (x: number, y: number, z: number, w: number, h: number, d: number, 
 });
 
 const marker = (kind: MarkerKind, x: number, y: number, z: number, team: Team = null): Marker => ({
-  id: newId(), kind, team, x, y, z,
+  id: newId(), kind, team, x, y, z, ...(kind === 'powerup' ? { power: 'cycle' } : {}),
 });
 
 export function createLevel(preset: PresetId, name = 'My Level'): Level {

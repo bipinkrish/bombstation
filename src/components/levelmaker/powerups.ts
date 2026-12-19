@@ -14,6 +14,7 @@ export const POWERUP_TYPES = [
 ] as const;
 
 export const RANDOM_POWER = 'random';
+export const CYCLE_POWER = 'cycle';
 
 /** Which of the game's boxes a powerup marker is drawn as. */
 export function powerLook(power: string | undefined, custom: CustomPowerup[]): string {
