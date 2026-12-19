@@ -14,7 +14,7 @@ export function initMonacoEditor() {
 
   const defaultCode = `# ba_meta require api 9
 """
-BombStation Studio: Ballistica Modding IDE
+BombStation: Ballistica Modding IDE
 Ready to build custom mini-games, powerups, and character skins!
 """
 from __future__ import annotations
@@ -146,7 +146,7 @@ export function onStudioTemplateSelected(templateId) {
 export function newStudioScript() {
   const newCode = `# ba_meta require api 9
 """
-BombStation Studio: New Ballistica Plugin
+BombStation: New Ballistica Plugin
 """
 from __future__ import annotations
 

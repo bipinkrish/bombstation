@@ -1,16 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import {
-  Folder,
-  FolderOpen,
-  Search,
-  Trash2,
-  Terminal,
-  CornerDownLeft,
-  Settings2,
-  Sliders,
-  CheckCircle2,
-} from 'lucide-react';
-import { api, PresetsData, LogEntry } from '../services/api';
+import { FolderOpen, ExternalLink, Search, Trash2, Play, Square, RotateCw, CornerDownLeft } from 'lucide-react';
+import { api, PresetsData, LogEntry, ServerStatus } from '../services/api';
 
 interface ServerOpsProps {
   executable: string;
@@ -19,10 +9,74 @@ interface ServerOpsProps {
   setModsPath: (val: string) => void;
   configPath: string;
   setConfigPath: (val: string) => void;
+  serverStatus: ServerStatus;
+  onStart: () => void;
+  onStop: () => void;
+  onRestart: () => void;
   logs: LogEntry[];
-  totalLogs: number;
   onClearLogs: () => void;
   showToast: (msg: string) => void;
+}
+
+interface PathFieldProps {
+  label: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  onBrowse: () => void;
+  onOpen?: () => void;
+  presets?: { name: string; path: string }[];
+}
+
+const PathField: React.FC<PathFieldProps> = ({
+  label,
+  value,
+  placeholder,
+  onChange,
+  onBrowse,
+  onOpen,
+  presets = [],
+}) => (
+  <div className="path-field">
+    <span className="path-label">{label}</span>
+    <div className="path-control">
+      <input
+        type="text"
+        className="macos-input mono-text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        spellCheck={false}
+      />
+      <button className="macos-icon-btn" onClick={onBrowse} title="Browse" aria-label={`Browse ${label}`}>
+        <FolderOpen size={15} />
+      </button>
+      {onOpen && (
+        <button className="macos-icon-btn" onClick={onOpen} title="Open folder" aria-label="Open folder">
+          <ExternalLink size={15} />
+        </button>
+      )}
+    </div>
+    {presets.length > 1 && (
+      <div className="preset-strip">
+        {presets.map((p) => (
+          <button
+            key={p.path}
+            className={`preset-pill ${value === p.path ? 'selected' : ''}`}
+            onClick={() => onChange(p.path)}
+          >
+            {p.name}
+          </button>
+        ))}
+      </div>
+    )}
+  </div>
+);
+
+function formatUptime(totalSeconds: number): string {
+  const s = Math.floor(totalSeconds || 0);
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
 }
 
 export const ServerOps: React.FC<ServerOpsProps> = ({
@@ -32,16 +86,15 @@ export const ServerOps: React.FC<ServerOpsProps> = ({
   setModsPath,
   configPath,
   setConfigPath,
+  serverStatus,
+  onStart,
+  onStop,
+  onRestart,
   logs,
-  totalLogs,
   onClearLogs,
   showToast,
 }) => {
-  const [presets, setPresets] = useState<PresetsData>({
-    executables: [],
-    plugin_targets: [],
-    configs: [],
-  });
+  const [presets, setPresets] = useState<PresetsData>({ executables: [], plugin_targets: [], configs: [] });
   const [filterText, setFilterText] = useState('');
   const [autoScroll, setAutoScroll] = useState(true);
   const [commandInput, setCommandInput] = useState('');
@@ -52,33 +105,12 @@ export const ServerOps: React.FC<ServerOpsProps> = ({
   }, []);
 
   useEffect(() => {
-    if (autoScroll && terminalEndRef.current) {
-      terminalEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
+    if (autoScroll) terminalEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [logs, autoScroll]);
 
-  const handleBrowse = async (type: 'executable' | 'plugins' | 'config') => {
-    const titles = {
-      executable: 'Select Server Executable',
-      plugins: 'Select Mods Directory',
-      config: 'Select config.toml File',
-    };
-    const browseType = type === 'plugins' ? 'directory' : 'file';
-    showToast('Opening native file picker...');
-    const chosen = await api.browsePath(browseType, titles[type]);
-    if (chosen) {
-      if (type === 'executable') setExecutable(chosen);
-      if (type === 'plugins') setModsPath(chosen);
-      if (type === 'config') setConfigPath(chosen);
-      showToast(`Updated ${type} path`);
-    }
-  };
-
-  const handleOpenFinder = async () => {
-    if (modsPath) {
-      await api.openFolder(modsPath);
-      showToast('Revealed mods folder in Finder');
-    }
+  const browse = async (kind: 'file' | 'directory', prompt: string, apply: (path: string) => void) => {
+    const chosen = await api.browsePath(kind, prompt);
+    if (chosen) apply(chosen);
   };
 
   const handleSendCommand = async () => {
@@ -87,247 +119,116 @@ export const ServerOps: React.FC<ServerOpsProps> = ({
     setCommandInput('');
     try {
       const res = await api.sendCommand(cmd);
-      if (res.success) {
-        showToast(`Sent: ${cmd}`);
-      } else {
-        showToast(`Command error: ${res.message}`);
-      }
+      if (!res.success) showToast(res.message);
     } catch (err: any) {
-      showToast(`Error: ${err.message}`);
+      showToast(err.message);
     }
   };
 
   const filteredLogs = logs.filter(
-    (l) => !filterText || l.text.toLowerCase().includes(filterText.toLowerCase())
+    (l) => !filterText || l.text.toLowerCase().includes(filterText.toLowerCase()),
   );
 
   return (
-    <div className="server-ops-container">
-      {/* Top Configuration & Paths Section */}
-      <section className="macos-card paths-section">
-        <div className="card-header-bar">
-          <div className="card-title-group">
-            <Settings2 size={15} className="card-icon" />
-            <h3 className="card-title">Environment &amp; Executables</h3>
-          </div>
-          <span className="macos-badge success">
-            <CheckCircle2 size={11} /> Configured
-          </span>
-        </div>
-
-        <div className="paths-grid">
-          {/* Server Executable */}
-          <div className="path-block">
-            <div className="path-label-row">
-              <span className="path-label">Server Executable</span>
-              <span className="path-sublabel">Ballistica Binary</span>
-            </div>
-            <div className="macos-input-group">
-              <input
-                type="text"
-                className="macos-input mono-text"
-                value={executable}
-                onChange={(e) => setExecutable(e.target.value)}
-                placeholder="/path/to/bombsquad_server"
-                spellCheck={false}
-              />
-              <button
-                className="macos-secondary-btn"
-                onClick={() => handleBrowse('executable')}
-                title="Browse local file system"
-              >
-                <Folder size={13} />
-                <span>Browse</span>
-              </button>
-            </div>
-            {presets.executables.length > 0 && (
-              <div className="preset-pill-strip">
-                {presets.executables.map((exe) => (
-                  <button
-                    key={exe.path}
-                    className={`preset-pill ${executable === exe.path ? 'selected' : ''}`}
-                    onClick={() => {
-                      setExecutable(exe.path);
-                      showToast(`Selected: ${exe.name}`);
-                    }}
-                  >
-                    {exe.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Active Mods Directory */}
-          <div className="path-block">
-            <div className="path-label-row">
-              <span className="path-label">Active Mods Directory</span>
-              <span className="path-sublabel">ba_root/mods</span>
-            </div>
-            <div className="macos-input-group">
-              <input
-                type="text"
-                className="macos-input mono-text"
-                value={modsPath}
-                onChange={(e) => setModsPath(e.target.value)}
-                placeholder="~/Library/Application Support/BombSquad/mods"
-                spellCheck={false}
-              />
-              <button
-                className="macos-secondary-btn"
-                onClick={() => handleBrowse('plugins')}
-                title="Choose folder"
-              >
-                <Folder size={13} />
-                <span>Browse</span>
-              </button>
-              <button
-                className="macos-icon-btn"
-                onClick={handleOpenFinder}
-                title="Reveal folder in Finder"
-                aria-label="Reveal in Finder"
-              >
-                <FolderOpen size={14} />
-              </button>
-            </div>
-            {presets.plugin_targets.length > 0 && (
-              <div className="preset-pill-strip">
-                {presets.plugin_targets.map((pt) => (
-                  <button
-                    key={pt.path}
-                    className={`preset-pill ${modsPath === pt.path ? 'selected' : ''}`}
-                    onClick={() => {
-                      setModsPath(pt.path);
-                      showToast(`Selected: ${pt.name}`);
-                    }}
-                  >
-                    {pt.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Server config.toml */}
-          <div className="path-block">
-            <div className="path-label-row">
-              <span className="path-label">Server Settings</span>
-              <span className="path-sublabel">config.toml</span>
-            </div>
-            <div className="macos-input-group">
-              <input
-                type="text"
-                className="macos-input mono-text"
-                value={configPath}
-                onChange={(e) => setConfigPath(e.target.value)}
-                placeholder="/path/to/config.toml"
-                spellCheck={false}
-              />
-              <button
-                className="macos-secondary-btn"
-                onClick={() => handleBrowse('config')}
-                title="Browse TOML config file"
-              >
-                <Sliders size={13} />
-                <span>Browse</span>
-              </button>
-            </div>
-            {presets.configs.length > 0 && (
-              <div className="preset-pill-strip">
-                {presets.configs.map((cfg) => (
-                  <button
-                    key={cfg.path}
-                    className={`preset-pill ${configPath === cfg.path ? 'selected' : ''}`}
-                    onClick={() => {
-                      setConfigPath(cfg.path);
-                      showToast(`Selected: ${cfg.name}`);
-                    }}
-                  >
-                    {cfg.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+    <div className="server-ops">
+      <section className="server-paths">
+        <PathField
+          label="Server"
+          value={executable}
+          placeholder="bombsquad_server"
+          onChange={setExecutable}
+          onBrowse={() => browse('file', 'Select server executable', setExecutable)}
+          presets={presets.executables}
+        />
+        <PathField
+          label="Mods"
+          value={modsPath}
+          placeholder="Mods folder"
+          onChange={setModsPath}
+          onBrowse={() => browse('directory', 'Select mods folder', setModsPath)}
+          onOpen={() => modsPath && api.openFolder(modsPath)}
+          presets={presets.plugin_targets}
+        />
+        <PathField
+          label="Config"
+          value={configPath}
+          placeholder="config.toml"
+          onChange={setConfigPath}
+          onBrowse={() => browse('file', 'Select config.toml', setConfigPath)}
+          presets={presets.configs}
+        />
       </section>
 
-      {/* Terminal & Stdin Section (Ghostty / Warp inspired) */}
-      <section className="macos-terminal-window">
-        <div className="terminal-topbar">
-          <div className="terminal-title-group">
-            <Terminal size={14} className="term-icon" />
-            <span className="term-window-title">Ballistica Console</span>
-            <span className="term-event-badge">{totalLogs} events</span>
+      <section className="server-console">
+        <div className="console-bar">
+          <div className="console-run">
+            {serverStatus.running ? (
+              <>
+                <button className="macos-btn macos-btn-danger" onClick={onStop}>
+                  <Square size={13} fill="currentColor" />
+                  <span>Stop</span>
+                </button>
+                <button className="macos-btn-icon" onClick={onRestart} title="Restart" aria-label="Restart server">
+                  <RotateCw size={15} />
+                </button>
+                <span className="console-uptime">{formatUptime(serverStatus.uptime_seconds)}</span>
+              </>
+            ) : (
+              <button className="macos-btn macos-btn-primary" onClick={onStart}>
+                <Play size={13} fill="currentColor" />
+                <span>Start</span>
+              </button>
+            )}
           </div>
 
-          <div className="terminal-controls">
-            <div className="terminal-search-wrapper">
-              <Search size={13} className="search-icon" />
+          <div className="console-tools">
+            <label className="search-field">
+              <Search size={14} />
               <input
                 type="text"
-                className="terminal-search-input"
-                placeholder="Filter logs..."
+                placeholder="Filter"
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
               />
-            </div>
-
-            <label className="terminal-switch-label" title="Toggle automatic scrolling to latest log">
-              <input
-                type="checkbox"
-                className="macos-switch"
-                checked={autoScroll}
-                onChange={(e) => setAutoScroll(e.target.checked)}
-              />
-              <span>Auto-scroll</span>
             </label>
-
-            <button
-              className="terminal-action-btn"
-              onClick={onClearLogs}
-              title="Clear terminal buffer"
-            >
-              <Trash2 size={13} />
-              <span>Clear</span>
+            <label className="console-check" title="Follow new output">
+              <input type="checkbox" checked={autoScroll} onChange={(e) => setAutoScroll(e.target.checked)} />
+              <span>Follow</span>
+            </label>
+            <button className="macos-icon-btn" onClick={onClearLogs} title="Clear" aria-label="Clear log">
+              <Trash2 size={14} />
             </button>
           </div>
         </div>
 
-        <div className="terminal-viewport custom-scroll">
-          {filteredLogs.length === 0 ? (
-            <div className="terminal-empty-msg">
-              <span className="empty-prompt">❯</span> BombStation ready. Configure executable above and click <strong>Start Server</strong>.
+        <div className="console-view custom-scroll">
+          {filteredLogs.map((item) => (
+            <div key={item.id} className={`log-line ${item.severity}`}>
+              <span className="log-time">{item.timestamp}</span>
+              <span className="log-text">{item.text}</span>
             </div>
-          ) : (
-            filteredLogs.map((item) => (
-              <div key={item.id} className={`terminal-entry ${item.severity}`}>
-                <span className="log-timestamp">[{item.timestamp}]</span>
-                <span className="log-message">{item.text}</span>
-              </div>
-            ))
-          )}
+          ))}
           <div ref={terminalEndRef} />
         </div>
 
-        <div className="terminal-repl-bar">
-          <span className="repl-prompt-symbol">❯</span>
+        <div className="console-repl">
           <input
             type="text"
-            className="repl-input"
-            placeholder="Execute Ballistica Python REPL command..."
+            className="macos-input mono-text"
+            placeholder="Command"
             value={commandInput}
             onChange={(e) => setCommandInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSendCommand()}
             spellCheck={false}
           />
           <button
-            className="repl-send-btn"
+            className="macos-icon-btn"
             onClick={handleSendCommand}
             disabled={!commandInput.trim()}
+            title="Run"
+            aria-label="Run command"
           >
-            <span>Run</span>
-            <CornerDownLeft size={12} />
+            <CornerDownLeft size={15} />
           </button>
         </div>
       </section>

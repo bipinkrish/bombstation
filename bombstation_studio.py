@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bombstation_studio.py — BombStation Studio Entry Point
+bombstation_studio.py — BombStation Entry Point
 
 All-in-One Ballistica & BombSquad Developer Studio:
 - Server Operations & Terminal
@@ -26,7 +26,7 @@ from studio.server import run_server, run_desktop_app, PORT, HOST
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="BombStation Studio — All-in-One Ballistica Suite")
+    parser = argparse.ArgumentParser(description="BombStation — All-in-One Ballistica Suite")
     parser.add_argument("--port", type=int, default=PORT, help=f"Port to bind Studio (default: {PORT})")
     parser.add_argument("--host", type=str, default=HOST, help=f"Host to bind Studio (default: {HOST})")
     parser.add_argument("--browser", action="store_true", help="Launch in default system web browser instead of native desktop window")

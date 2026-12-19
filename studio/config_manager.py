@@ -79,7 +79,7 @@ def generate_toml(data: dict[str, Any]) -> str:
     """Generates a well-commented, beautifully grouped config.toml string."""
     sections = [
         "# ==============================================================================",
-        "# BombStation Studio — BombSquad Server Configuration (config.toml)",
+        "# BombStation — BombSquad Server Configuration (config.toml)",
         "# ==============================================================================",
         "",
     ]

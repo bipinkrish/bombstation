@@ -43,25 +43,25 @@ def validate_ballistica_code(code: str) -> dict[str, Any]:
         result["api_target"] = ver
         if ver < 9:
             result["warnings"].append(
-                f"API {ver} detected. BombSquad 1.7.37+ standard is API 9. Legacy API versions may experience deprecation warnings."
+                f"Uses API {ver}; current is API 9."
             )
         else:
-            result["info"].append(f"Targeting modern Ballistica API {ver}.")
+            result["info"].append(f"API {ver}")
     else:
         result["warnings"].append(
-            "Missing '# ba_meta require api 9' header. Ballistica requires this declaration to load your mod."
+            "Missing '# ba_meta require api 9'."
         )
 
     # 3. Check for deprecated API 6/7 imports
     if re.search(r"\bimport\s+bs\b|\bfrom\s+bs\s+import", code):
         result["warnings"].append(
-            "Legacy 'bs' namespace detected. In API 9, replace 'import bs' with modular imports: 'babase', 'bascenev1', and 'bauiv1'."
+            "Legacy 'bs' import. Use babase, bascenev1 or bauiv1."
         )
 
     # 4. Check for ba_meta export tags
     if not re.search(r"#\s*ba_meta\s+export", code):
         result["warnings"].append(
-            "No '# ba_meta export' tag found. Ballistica expects classes to be exported (e.g. '# ba_meta export babase.Plugin' or '# ba_meta export bascenev1.GameActivity')."
+            "Missing '# ba_meta export' tag, e.g. '# ba_meta export babase.Plugin'."
         )
 
     # 5. Extract class names from AST
@@ -75,6 +75,6 @@ def validate_ballistica_code(code: str) -> dict[str, Any]:
             })
 
     if not result["warnings"]:
-        result["info"].append("Code conforms cleanly to Ballistica API 9 structure.")
+        result["info"].append("OK")
 
     return result

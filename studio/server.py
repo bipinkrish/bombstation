@@ -1,5 +1,5 @@
 """
-studio/server.py — BombStation Studio HTTP API Server
+studio/server.py — BombStation HTTP API Server
 
 Dispatches REST API endpoints for server control, config management, mod templates,
 AST validation, 3D asset inspection (.bob/.cob), and mod packaging.
@@ -37,6 +37,7 @@ from studio.config_manager import (
     parse_toml_file,
     generate_toml,
 )
+from studio.validator import validate_ballistica_code
 from studio.process_manager import (
     ServerProcessManager,
     DEFAULT_BIN_SERVER,
@@ -55,6 +56,7 @@ else:
 
 GUI_DIR = BUNDLE_ROOT / "gui"
 PLUGINS_DIR = WORKSPACE_ROOT / "plugins"
+VALID_MOD_FILENAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_\-]*\.py")
 
 DEFAULT_BIN_HEADLESS = WORKSPACE_ROOT / "bin" / "bombsquad" / ("bombsquad_headless.exe" if IS_WIN else "bombsquad_headless")
 DEFAULT_BIN_APP = WORKSPACE_ROOT / "bin" / "bombsquad" / ("BombSquad.exe" if IS_WIN else "BombSquad.app")
@@ -119,12 +121,12 @@ def get_studio_templates() -> list[dict[str, Any]]:
     return [
         {
             "id": "minigame",
-            "name": "Custom Mini-Game (Activity)",
-            "description": "Full API 9 game mode with player spawning, score tracking, and round lifecycle.",
+            "name": "Mini-game",
+            "description": "A team game mode with spawning, scoring and respawns.",
             "filename": "custom_minigame.py",
             "code": '''# ba_meta require api 9
 """
-BombStation Studio: Custom Mini-Game Template
+BombStation: Custom Mini-Game Template
 Target: BombSquad API 9 (v1.7.37+)
 """
 from __future__ import annotations
@@ -147,7 +149,7 @@ class Team(bascenev1.Team[Player]):
 
 # ba_meta export bascenev1.GameActivity
 class CustomArenaGame(bascenev1.TeamGameActivity[Player, Team]):
-    """A custom mini-game created with BombStation Studio."""
+    """A custom mini-game created with BombStation."""
 
     name = 'Custom Arena Battle'
     description = 'Defeat your opponents with custom explosives!'
@@ -196,12 +198,12 @@ class CustomArenaGame(bascenev1.TeamGameActivity[Player, Team]):
         },
         {
             "id": "powerup",
-            "name": "Custom Powerup Plugin",
-            "description": "API 9 plugin adding custom powerup distributions and explosive behavior.",
+            "name": "Powerup",
+            "description": "A plugin that hooks into powerups and bomb behavior.",
             "filename": "custom_powerups.py",
             "code": '''# ba_meta require api 9
 """
-BombStation Studio: Custom Powerup Plugin
+BombStation: Custom Powerup Plugin
 Adds cluster explosives and custom effects.
 """
 from __future__ import annotations
@@ -227,12 +229,12 @@ class CustomPowerupPlugin(babase.Plugin):
         },
         {
             "id": "spaz_appearance",
-            "name": "Custom Character Appearance",
-            "description": "Registers a new character skin with custom models, sounds, and combat stats.",
+            "name": "Character",
+            "description": "Registers a new playable character with custom models and sounds.",
             "filename": "custom_character.py",
             "code": '''# ba_meta require api 9
 """
-BombStation Studio: Custom Character Appearance Template
+BombStation: Custom Character Appearance Template
 Registers a custom Spaz appearance with meshes, textures, and voice profiles.
 """
 from __future__ import annotations
@@ -391,22 +393,21 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/presets":
             executables = []
             if DEFAULT_BIN_SERVER.exists():
-                executables.append({"name": "BombSquad Server Manager", "path": str(DEFAULT_BIN_SERVER)})
+                executables.append({"name": "Server", "path": str(DEFAULT_BIN_SERVER)})
             if DEFAULT_BIN_HEADLESS.exists():
-                executables.append({"name": "BombSquad Headless Engine", "path": str(DEFAULT_BIN_HEADLESS)})
+                executables.append({"name": "Headless", "path": str(DEFAULT_BIN_HEADLESS)})
             if DEFAULT_BIN_APP.exists():
                 executables.append({"name": f"BombSquad App ({'Windows' if IS_WIN else 'macOS'})", "path": str(DEFAULT_BIN_APP)})
 
-            os_label = "Windows" if IS_WIN else ("macOS" if IS_MAC else "Linux")
             plugin_targets = [
-                {"name": f"System Mods Folder ({os_label})", "path": str(DEFAULT_MODS_DIR), "exists": DEFAULT_MODS_DIR.exists(), "recommended": True},
-                {"name": "Server ba_root Mods", "path": str(DEFAULT_BA_ROOT_MODS), "exists": DEFAULT_BA_ROOT_MODS.exists(), "recommended": False},
-                {"name": "Workspace Plugins", "path": str(PLUGINS_DIR), "exists": PLUGINS_DIR.exists(), "recommended": False},
+                {"name": "System", "path": str(DEFAULT_MODS_DIR), "exists": DEFAULT_MODS_DIR.exists(), "recommended": True},
+                {"name": "Server", "path": str(DEFAULT_BA_ROOT_MODS), "exists": DEFAULT_BA_ROOT_MODS.exists(), "recommended": False},
+                {"name": "Workspace", "path": str(PLUGINS_DIR), "exists": PLUGINS_DIR.exists(), "recommended": False},
             ]
 
             configs = []
             if DEFAULT_CONFIG.exists():
-                configs.append({"name": "Default Server config.toml", "path": str(DEFAULT_CONFIG)})
+                configs.append({"name": "Default", "path": str(DEFAULT_CONFIG)})
 
             self.send_json(200, {"executables": executables, "plugin_targets": plugin_targets, "configs": configs})
             return
@@ -485,7 +486,7 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             body = self.read_json_body()
             exe = body.get("executable", str(DEFAULT_BIN_SERVER))
             cfg = body.get("config", str(DEFAULT_CONFIG))
-            mods = body.get("plugins_path", str(DEFAULT_MACOS_MODS))
+            mods = body.get("plugins_path", str(DEFAULT_MODS_DIR))
             success, msg = manager.start(exe, cfg, mods)
             self.send_json(200 if success else 400, {"success": success, "message": msg, "status": manager.get_status()})
             return
@@ -533,8 +534,8 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
         if path == "/api/studio/load":
             body = self.read_json_body()
             target_path = Path(body.get("path", "")).expanduser().resolve()
-            if not target_path.exists() or not target_path.is_file():
-                self.send_json(404, {"error": "File not found."})
+            if target_path.suffix != ".py" or not target_path.is_file():
+                self.send_json(404, {"error": "Python mod file not found."})
                 return
             try:
                 code = target_path.read_text(encoding="utf-8", errors="replace")
@@ -545,9 +546,12 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if path == "/api/studio/save":
             body = self.read_json_body()
-            target_dir = Path(body.get("path", str(DEFAULT_MACOS_MODS))).expanduser().resolve()
-            filename = body.get("filename", "custom_mod.py")
+            target_dir = Path(body.get("path", str(DEFAULT_MODS_DIR))).expanduser().resolve()
+            filename = str(body.get("filename", "custom_mod.py"))
             content = body.get("content", "")
+            if not VALID_MOD_FILENAME.fullmatch(filename):
+                self.send_json(400, {"error": "Invalid file name. Use letters, numbers and underscores, ending in .py."})
+                return
             target_file = target_dir / filename
             try:
                 target_file.parent.mkdir(parents=True, exist_ok=True)
@@ -595,7 +599,7 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if path == "/api/plugins/install":
             body = self.read_json_body()
-            target_dir = Path(body.get("target", str(DEFAULT_MACOS_MODS))).expanduser().resolve()
+            target_dir = Path(body.get("target", str(DEFAULT_MODS_DIR))).expanduser().resolve()
             plugin_id = body.get("plugin")
             target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -612,7 +616,7 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if path == "/api/plugins/uninstall":
             body = self.read_json_body()
-            target_dir = Path(body.get("target", str(DEFAULT_MACOS_MODS))).expanduser().resolve()
+            target_dir = Path(body.get("target", str(DEFAULT_MODS_DIR))).expanduser().resolve()
             plugin_id = body.get("plugin")
             try:
                 target_file = target_dir / plugin_id
@@ -642,8 +646,7 @@ def run_server(port: int = PORT, host: str = HOST, auto_open: bool = True) -> No
         httpd.daemon_threads = True
         url = f"http://{host}:{port}"
         print(f"\n=======================================================")
-        print(f"💣 BombStation Studio is live at: {url}")
-        print(f"   Modules: Server Operations, Config, Monaco IDE, 3D Arena Studio, MCP")
+        print(f"BombStation is live at: {url}")
         print(f"   Press Ctrl+C to exit.")
         print(f"=======================================================\n", flush=True)
 
@@ -651,7 +654,7 @@ def run_server(port: int = PORT, host: str = HOST, auto_open: bool = True) -> No
             threading.Timer(0.8, lambda: webbrowser.open(url)).start()
 
         def handle_shutdown(sig: int, frame: Any) -> None:
-            print("\nShutting down BombStation Studio...", flush=True)
+            print("\nShutting down BombStation...", flush=True)
             if manager.is_running():
                 manager.stop(timeout=2.0)
             httpd.shutdown()
@@ -667,7 +670,7 @@ def run_server(port: int = PORT, host: str = HOST, auto_open: bool = True) -> No
 
 
 def run_desktop_app(port: int = PORT, host: str = HOST, width: int = 1280, height: int = 820) -> None:
-    """Launches BombStation Studio in a native desktop window (WebKit on macOS / WebView2 on Windows)."""
+    """Launches BombStation in a native desktop window (WebKit on macOS / WebView2 on Windows)."""
     server_ready = threading.Event()
     http_server_holder: list[Any] = []
 
@@ -689,7 +692,7 @@ def run_desktop_app(port: int = PORT, host: str = HOST, width: int = 1280, heigh
 
     url = f"http://{host}:{port}"
     print(f"\n=======================================================")
-    print(f"💣 BombStation Studio Desktop App")
+    print("BombStation Desktop App")
     print(f"   Native Window Engine: Apple WebKit (macOS) / WebView2 (Windows)")
     print(f"   Local Server:         {url}")
     print(f"=======================================================\n", flush=True)
@@ -697,7 +700,7 @@ def run_desktop_app(port: int = PORT, host: str = HOST, width: int = 1280, heigh
     try:
         import webview
         window = webview.create_window(
-            title="BombStation Studio",
+            title="BombStation",
             url=url,
             width=width,
             height=height,

@@ -1,8 +1,39 @@
 /**
- * src/services/api.ts — Typed REST Client for BombStation Studio Backend
+ * src/services/api.ts — Typed REST Client for BombStation Backend
  */
 
 const API_BASE = 'http://127.0.0.1:8080';
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/** JSON request that rejects with the server's own error message on non-2xx responses. */
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, init);
+  let body: unknown = null;
+  try {
+    body = await res.json();
+  } catch {
+    // Non-JSON body; fall through to the status-based message.
+  }
+  if (!res.ok) {
+    const detail = body as { error?: string; message?: string } | null;
+    throw new ApiError(detail?.error ?? detail?.message ?? `Request failed (${res.status})`, res.status);
+  }
+  return body as T;
+}
+
+function postJson<T>(path: string, payload: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
 
 export interface ServerStatus {
   running: boolean;
@@ -54,6 +85,30 @@ export interface StudioTemplate {
   description: string;
   filename: string;
   code: string;
+}
+
+export interface StudioFile {
+  name: string;
+  path: string;
+  size: number;
+  modified: number;
+  api: number | null;
+}
+
+export interface StudioFileList {
+  directory: string;
+  files: StudioFile[];
+}
+
+export interface StudioSaveResult {
+  success: boolean;
+  filename: string;
+  path: string;
+}
+
+export interface ExportManifest {
+  package_zip: string;
+  package_size_bytes: number;
 }
 
 export interface ValidationReport {
@@ -180,51 +235,29 @@ export const api = {
     return res.json();
   },
 
-  async getTemplates(): Promise<{ templates: StudioTemplate[] }> {
-    const res = await fetch(`${API_BASE}/api/studio/templates`);
-    return res.json();
+  getTemplates(): Promise<{ templates: StudioTemplate[] }> {
+    return request('/api/studio/templates');
   },
 
-  async getStudioFiles(dir?: string): Promise<{ directory: string; files: any[] }> {
+  getStudioFiles(dir?: string): Promise<StudioFileList> {
     const query = dir ? `?dir=${encodeURIComponent(dir)}` : '';
-    const res = await fetch(`${API_BASE}/api/studio/files${query}`);
-    return res.json();
+    return request(`/api/studio/files${query}`);
   },
 
-  async loadStudioFile(path: string): Promise<{ filename: string; path: string; content: string }> {
-    const res = await fetch(`${API_BASE}/api/studio/load`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path }),
-    });
-    return res.json();
+  loadStudioFile(path: string): Promise<{ filename: string; path: string; content: string }> {
+    return postJson('/api/studio/load', { path });
   },
 
-  async saveStudioFile(path: string, filename: string, content: string): Promise<any> {
-    const res = await fetch(`${API_BASE}/api/studio/save`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, filename, content }),
-    });
-    return res.json();
+  saveStudioFile(directory: string, filename: string, content: string): Promise<StudioSaveResult> {
+    return postJson('/api/studio/save', { path: directory, filename, content });
   },
 
-  async validateCode(code: string): Promise<ValidationReport> {
-    const res = await fetch(`${API_BASE}/api/studio/validate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
-    });
-    return res.json();
+  validateCode(code: string): Promise<ValidationReport> {
+    return postJson('/api/studio/validate', { code });
   },
 
-  async exportMod(source: string, deploy: boolean = false): Promise<any> {
-    const res = await fetch(`${API_BASE}/api/studio/export`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ source, deploy }),
-    });
-    return res.json();
+  exportMod(source: string, deploy: boolean = false): Promise<{ success: boolean; manifest: ExportManifest }> {
+    return postJson('/api/studio/export', { source, deploy });
   },
 
   async getSampleAsset(type: 'bob' | 'cob'): Promise<any> {

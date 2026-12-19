@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-scripts/compile_executable.py — Standalone Executable Compiler for BombStation Studio
+scripts/compile_executable.py — Standalone Executable Compiler for BombStation
 
-Compiles the entire BombStation Studio (Python runtime, studio modules, Three.js diorama,
+Compiles the entire BombStation (Python runtime, studio modules, Three.js diorama,
 Monaco Editor, and web GUI) into a single self-contained standalone executable file
 using PyInstaller.
 
@@ -47,7 +47,7 @@ def ensure_pyinstaller() -> bool:
 
 
 def build_executable(onefile: bool = True, clean: bool = True) -> Path:
-    """Runs PyInstaller to compile BombStation Studio to a single standalone binary."""
+    """Runs PyInstaller to compile BombStation to a single standalone binary."""
     if not ensure_pyinstaller():
         sys.exit(1)
 
@@ -84,7 +84,7 @@ def build_executable(onefile: bool = True, clean: bool = True) -> Path:
     cmd.append(str(ENTRYPOINT))
 
     print("\n=======================================================")
-    print("🔨 Compiling BombStation Studio to Standalone Executable")
+    print("🔨 Compiling BombStation to Standalone Executable")
     print(f"   Platform:   {sys.platform}")
     print(f"   Entrypoint: {ENTRYPOINT}")
     print(f"   Target:     {DIST_DIR}")
@@ -105,7 +105,7 @@ def build_executable(onefile: bool = True, clean: bool = True) -> Path:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Compile BombStation Studio to single executable")
+    parser = argparse.ArgumentParser(description="Compile BombStation to single executable")
     parser.add_argument("--dir", action="store_true", help="Build directory bundle instead of single file")
     parser.add_argument("--no-clean", action="store_true", help="Do not clean build cache before compiling")
     args = parser.parse_args()

@@ -136,7 +136,7 @@ export function syncFormToRawEditor(cfg) {
   if (!rawEditor) return;
 
   const lines = [
-    '# BombStation Studio — config.toml',
+    '# BombStation — config.toml',
     '',
     `party_name = "${cfg.party_name || 'BombSquad Server'}"`,
     `party_is_public = ${Boolean(cfg.party_is_public)}`,

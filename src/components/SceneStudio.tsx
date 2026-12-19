@@ -2,10 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { parseBobToArray, parseCobToArray, buildThreeGeometry } from '../services/bobCobParser';
+import { X } from 'lucide-react';
 import { api } from '../services/api';
 
 interface SceneStudioProps {
-  onSendToCodeStudio: (codeSnippet: string) => void;
+  onSendToMaker: (codeSnippet: string) => void;
   showToast: (msg: string) => void;
 }
 
@@ -19,7 +20,7 @@ interface SceneNode {
 }
 
 export const SceneStudio: React.FC<SceneStudioProps> = ({
-  onSendToCodeStudio,
+  onSendToMaker,
   showToast,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -43,7 +44,7 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
     const height = container.clientHeight || 500;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x08090c);
+    scene.background = new THREE.Color(0x080716);
 
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
     camera.position.set(0, 18, 24);
@@ -119,22 +120,22 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
 
     if (arenaPreset === 'diorama') {
       const geom = new THREE.BoxGeometry(18, 1.8, 12);
-      const mat = new THREE.MeshStandardMaterial({ color: 0x14161f, roughness: 0.7, metalness: 0.1 });
+      const mat = new THREE.MeshStandardMaterial({ color: 0x1a1738, roughness: 0.7, metalness: 0.1 });
       const box = new THREE.Mesh(geom, mat);
       box.position.y = 0.9;
       group.add(box);
 
-      const grid = new THREE.GridHelper(16, 16, 0x4a5568, 0x1f2433);
+      const grid = new THREE.GridHelper(16, 16, 0x4a5568, 0x2c2757);
       grid.position.y = 1.82;
       group.add(grid);
     } else if (arenaPreset === 'rampage') {
       const geom = new THREE.CylinderGeometry(9, 6, 2.5, 6);
-      const mat = new THREE.MeshStandardMaterial({ color: 0x181a24, roughness: 0.8 });
+      const mat = new THREE.MeshStandardMaterial({ color: 0x1d1a3f, roughness: 0.8 });
       const cyl = new THREE.Mesh(geom, mat);
       cyl.position.y = 1.25;
       group.add(cyl);
 
-      const grid = new THREE.GridHelper(12, 12, 0x4a5568, 0x1f2433);
+      const grid = new THREE.GridHelper(12, 12, 0x4a5568, 0x2c2757);
       grid.position.y = 2.52;
       group.add(grid);
     } else if (arenaPreset === 'football') {
@@ -149,12 +150,12 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
       group.add(grid);
     } else if (arenaPreset === 'crag') {
       const geom = new THREE.BoxGeometry(16, 1.5, 16);
-      const mat = new THREE.MeshStandardMaterial({ color: 0x1b1c24, roughness: 0.9 });
+      const mat = new THREE.MeshStandardMaterial({ color: 0x201c44, roughness: 0.9 });
       const base = new THREE.Mesh(geom, mat);
       base.position.y = 0.75;
       group.add(base);
 
-      const grid = new THREE.GridHelper(14, 14, 0x4a5568, 0x22232e);
+      const grid = new THREE.GridHelper(14, 14, 0x4a5568, 0x2c2757);
       grid.position.y = 1.52;
       group.add(grid);
     }
@@ -359,12 +360,11 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
       <div className="scene-canvas-container">
         <div ref={containerRef} className="scene-three-viewport" />
 
-        {/* Frosted Glass Floating HUD */}
+        
         <div className="scene-floating-hud">
           <div className="hud-group">
-            <span className="hud-label">Arena</span>
             <select
-              className="macos-toolbar-select mini"
+              className="macos-select"
               value={preset}
               onChange={(e) => handlePresetChange(e.target.value as any)}
             >
@@ -375,9 +375,7 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
             </select>
           </div>
 
-          <div className="hud-divider" />
-
-          <div className="hud-group">
+                    <div className="hud-group">
             <input
               ref={fileInputRef}
               type="file"
@@ -388,7 +386,7 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
             <button
               className="hud-btn"
               onClick={() => fileInputRef.current?.click()}
-              title="Import Ballistica 3D Mesh (.bob) or Collision Mesh (.cob)"
+              title="Import .bob or .cob"
             >
               <span>Import .bob / .cob</span>
             </button>
@@ -400,9 +398,7 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
             </button>
           </div>
 
-          <div className="hud-divider" />
-
-          <div className="hud-group">
+                    <div className="hud-group">
             <button className="hud-btn" onClick={() => addNode('spawn', 1)}>
               + Spawn 1
             </button>
@@ -423,19 +419,15 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
             </button>
           </div>
         </div>
-
-        <div className="scene-floating-hint">
-          Left Drag: Orbit • Right Drag: Pan • Scroll: Zoom • Drag &amp; drop .bob/.cob onto arena
-        </div>
       </div>
 
       {/* Xcode/Figma-Style Inspector Sidebar */}
       <aside className="macos-card scene-inspector-dock">
         <div className="inspector-dock-header">
           <div className="card-title-group">
-            <h4 className="card-title">Scene Hierarchy</h4>
+            <h4 className="card-title">Markers</h4>
           </div>
-          <span className="card-counter-pill">{nodes.length} markers</span>
+          <span className="card-counter-pill">{nodes.length}</span>
         </div>
 
         <div className="inspector-dock-content custom-scroll">
@@ -449,7 +441,7 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
                   title="Remove marker"
                   aria-label="Remove node"
                 >
-                  ✕
+                  <X size={14} />
                 </button>
               </div>
               <div className="node-axes-grid">
@@ -473,7 +465,7 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
 
           {nodes.length === 0 && (
             <div className="empty-inspector-state">
-              <p>No markers placed.</p>
+              
               <span>Add team spawns, flags, or drop a Ballistica asset into the scene.</span>
             </div>
           )}
@@ -481,7 +473,7 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
 
         <div className="inspector-export-dock">
           <div className="export-dock-header">
-            <span className="export-heading">Python Dict Preview</span>
+            <span className="export-heading">Python</span>
             <div className="export-dock-buttons">
               <button
                 className="macos-secondary-btn mini-btn"
@@ -494,9 +486,9 @@ export const SceneStudio: React.FC<SceneStudioProps> = ({
               </button>
               <button
                 className="macos-btn macos-btn-primary mini-btn"
-                onClick={() => onSendToCodeStudio(generatePythonDict())}
+                onClick={() => onSendToMaker(generatePythonDict())}
               >
-                Send to Code
+                Send to Mod Maker
               </button>
             </div>
           </div>

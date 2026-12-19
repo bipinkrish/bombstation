@@ -246,7 +246,7 @@ def create_sample_cob() -> bytes:
 
 def export_to_obj(mesh_data: dict[str, Any]) -> str:
     """Converts a parsed .bob or .cob mesh into standard Wavefront OBJ format."""
-    lines = ["# BombStation Studio Exported Mesh", "o BallisticaMesh"]
+    lines = ["# BombStation Exported Mesh", "o BallisticaMesh"]
     positions = mesh_data.get("positions", [])
     for i in range(0, len(positions), 3):
         lines.append(f"v {positions[i]:.4f} {positions[i+1]:.4f} {positions[i+2]:.4f}")

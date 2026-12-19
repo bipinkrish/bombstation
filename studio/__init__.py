@@ -1,5 +1,5 @@
 """
-BombStation Studio — Core Architecture Package
+BombStation — Core Architecture Package
 Provides subprocess supervision, config management, AST validation, and .bob/.cob asset pipelines.
 """
 

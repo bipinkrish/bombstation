@@ -1,16 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import {
-  FileText,
-  Sliders,
-  Save,
-  Trophy,
-  Users,
-  Swords,
-  Network,
-  Clock,
-  Shield,
-} from 'lucide-react';
+import { Save } from 'lucide-react';
 import { api } from '../services/api';
+
+type PresetId = 'default_ffa' | 'max_players' | 'tourney';
+
+const PRESETS: { id: PresetId; label: string }[] = [
+  { id: 'default_ffa', label: 'Classic FFA' },
+  { id: 'max_players', label: '999 Brawl' },
+  { id: 'tourney', label: 'LAN Tourney' },
+];
 
 interface ConfigStudioProps {
   configPath: string;
@@ -21,7 +19,7 @@ export const ConfigStudio: React.FC<ConfigStudioProps> = ({ configPath, showToas
   const [viewMode, setViewMode] = useState<'form' | 'raw'>('form');
   const [configData, setConfigData] = useState<any>({});
   const [rawText, setRawText] = useState('');
-  const [activePreset, setActivePreset] = useState<string | null>(null);
+  const [activePreset, setActivePreset] = useState<PresetId | null>(null);
 
   useEffect(() => {
     loadConfig();
@@ -41,31 +39,30 @@ export const ConfigStudio: React.FC<ConfigStudioProps> = ({ configPath, showToas
     setConfigData((prev: any) => ({ ...prev, [key]: val }));
   };
 
-  const applyPreset = (preset: 'default_ffa' | 'max_players' | 'tourney') => {
+  const applyPreset = (preset: PresetId) => {
     setActivePreset(preset);
     if (preset === 'default_ffa') {
       updateField('party_name', 'BombSquad Classic FFA');
       updateField('session_type', 'ffa');
       updateField('session_max_players_override', 8);
       updateField('port', 43210);
-      showToast('Applied Classic FFA preset');
+      
     } else if (preset === 'max_players') {
       updateField('party_name', '999 Mega Brawl Arena');
       updateField('session_max_players_override', 999);
       updateField('max_party_size', 32);
-      showToast('Applied 999 High-Capacity preset');
+      
     } else if (preset === 'tourney') {
       updateField('party_name', 'Tournament Match');
       updateField('party_is_public', false);
       updateField('session_type', 'teams');
       updateField('teams_series_length', 9);
       updateField('allow_punch_grab', true);
-      showToast('Applied LAN Tournament preset');
+      
     }
   };
 
   const handleSave = async () => {
-    showToast('Saving server config.toml...');
     try {
       const payload =
         viewMode === 'raw'
@@ -73,70 +70,50 @@ export const ConfigStudio: React.FC<ConfigStudioProps> = ({ configPath, showToas
           : { path: configPath, config: configData };
       const res = await api.saveConfig(payload);
       if (res.success) {
-        showToast('Config saved successfully.');
+        showToast('Saved');
         loadConfig();
       } else {
-        showToast(`Save failed: ${res.error}`);
+        showToast(res.error);
       }
     } catch (err: any) {
-      showToast(`Error saving config: ${err.message}`);
+      showToast(err.message);
     }
   };
 
   return (
     <div className="config-studio-container">
-      {/* Top Controls Bar */}
-      <div className="macos-card config-top-bar">
-        <div className="config-headline-wrap">
-          <div className="segmented-control">
-            <button
-              className={`segmented-tab ${viewMode === 'form' ? 'active' : ''}`}
-              onClick={() => setViewMode('form')}
-            >
-              <Sliders size={13} />
-              <span>Visual Editor</span>
-            </button>
-            <button
-              className={`segmented-tab ${viewMode === 'raw' ? 'active' : ''}`}
-              onClick={() => setViewMode('raw')}
-            >
-              <FileText size={13} />
-              <span>Raw TOML</span>
-            </button>
-          </div>
-          <span className="file-target-tag">{configPath.split('/').pop() || 'config.toml'}</span>
-        </div>
-
-        <div className="config-actions-bar">
-          <div className="preset-quick-group">
-            <button
-              className={`preset-btn ${activePreset === 'default_ffa' ? 'active' : ''}`}
-              onClick={() => applyPreset('default_ffa')}
-            >
-              <Users size={12} />
-              <span>Classic FFA</span>
-            </button>
-            <button
-              className={`preset-btn ${activePreset === 'max_players' ? 'active' : ''}`}
-              onClick={() => applyPreset('max_players')}
-            >
-              <Trophy size={12} />
-              <span>999 Brawl</span>
-            </button>
-            <button
-              className={`preset-btn ${activePreset === 'tourney' ? 'active' : ''}`}
-              onClick={() => applyPreset('tourney')}
-            >
-              <Shield size={12} />
-              <span>LAN Tourney</span>
-            </button>
-          </div>
-
-          <button className="macos-btn macos-btn-primary" onClick={handleSave}>
-            <Save size={13} />
-            <span>Save Config</span>
+      <div className="config-toolbar">
+        <div className="segmented-control">
+          <button
+            className={`segmented-tab ${viewMode === 'form' ? 'active' : ''}`}
+            onClick={() => setViewMode('form')}
+          >
+            Form
+          </button>
+          <button
+            className={`segmented-tab ${viewMode === 'raw' ? 'active' : ''}`}
+            onClick={() => setViewMode('raw')}
+          >
+            TOML
           </button>
         </div>
+
+        <div className="preset-strip">
+          {PRESETS.map(({ id, label }) => (
+            <button
+              key={id}
+              className={`preset-pill ${activePreset === id ? 'selected' : ''}`}
+              onClick={() => applyPreset(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <button className="macos-btn macos-btn-primary config-save" onClick={handleSave}>
+          <Save size={14} />
+          <span>Save</span>
+        </button>
       </div>
 
       {viewMode === 'form' ? (
@@ -144,10 +121,7 @@ export const ConfigStudio: React.FC<ConfigStudioProps> = ({ configPath, showToas
           {/* Card 1: Identity */}
           <div className="macos-card cfg-card">
             <div className="card-header-bar">
-              <div className="card-title-group">
-                <Users size={14} className="card-icon" />
                 <h4 className="card-title">Server Identity</h4>
-              </div>
             </div>
             <div className="cfg-inputs-grid">
               <div className="macos-form-field">
@@ -207,10 +181,7 @@ export const ConfigStudio: React.FC<ConfigStudioProps> = ({ configPath, showToas
           {/* Card 2: Gameplay Rules */}
           <div className="macos-card cfg-card">
             <div className="card-header-bar">
-              <div className="card-title-group">
-                <Swords size={14} className="card-icon" />
                 <h4 className="card-title">Match &amp; Gameplay Rules</h4>
-              </div>
             </div>
             <div className="cfg-inputs-grid">
               <div className="macos-form-field">
@@ -282,10 +253,7 @@ export const ConfigStudio: React.FC<ConfigStudioProps> = ({ configPath, showToas
           {/* Card 3: Network & Security */}
           <div className="macos-card cfg-card">
             <div className="card-header-bar">
-              <div className="card-title-group">
-                <Network size={14} className="card-icon" />
                 <h4 className="card-title">Network &amp; Security</h4>
-              </div>
             </div>
             <div className="cfg-inputs-grid">
               <div className="macos-form-field">
@@ -332,10 +300,7 @@ export const ConfigStudio: React.FC<ConfigStudioProps> = ({ configPath, showToas
           {/* Card 4: Process Lifespan */}
           <div className="macos-card cfg-card">
             <div className="card-header-bar">
-              <div className="card-title-group">
-                <Clock size={14} className="card-icon" />
                 <h4 className="card-title">Process Lifespan &amp; Idle Limits</h4>
-              </div>
             </div>
             <div className="cfg-inputs-grid">
               <div className="macos-form-field">
@@ -365,7 +330,7 @@ export const ConfigStudio: React.FC<ConfigStudioProps> = ({ configPath, showToas
             className="raw-toml-textarea mono-text custom-scroll"
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
-            placeholder="# config.toml content..."
+            
             spellCheck={false}
           />
         </div>

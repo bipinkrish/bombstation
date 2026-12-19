@@ -1,6 +1,10 @@
-# BombStation Studio 💣
+# BombStation 💣
 
-**BombStation Studio** is an all-in-one desktop developer suite and modding toolkit for **BombSquad** and the **Ballistica** game engine. Built natively as a desktop application using **React 19, TypeScript, Three.js, Monaco Editor, and Tauri v2 (Rust)**, coupled with an integrated Python Ballistica engine.
+**BombStation** is an all-in-one desktop developer suite and modding toolkit for **BombSquad** and the **Ballistica** game engine. Built natively as a desktop application using **React 19, TypeScript, Three.js, Monaco Editor, and Tauri v2 (Rust)**, coupled with an integrated Python Ballistica engine.
+
+![Mod Maker](docs/images/mod-maker.png)
+
+![Arena](docs/images/arena.png)
 
 ---
 
@@ -10,19 +14,20 @@
 bombstation/
 ├── src/                         # React 19 + TypeScript + Vite Frontend
 │   ├── components/
-│   │   ├── NavigationRail.tsx   # Minimalist navigation rail (Server, Config, Mods, Code, Scene, MCP)
-│   │   ├── Header.tsx           # Global telemetry pill & server controls
-│   │   ├── ServerOps.tsx        # Server launcher, paths, terminal stream & REPL
+│   │   ├── Sidebar.tsx          # Navigation (Server, Settings, Plugins, Mod Maker, Arena, AI)
+│   │   ├── Header.tsx           # View title
+│   │   ├── ServerOps.tsx        # Start/Stop, paths, console stream & command input
 │   │   ├── ConfigStudio.tsx     # Visual form & raw TOML config editor with presets
 │   │   ├── PluginsManager.tsx   # Plugin catalog & local mods directory installer
-│   │   ├── CodeStudio.tsx       # Monaco Editor, AST validator, Build & Export
+│   │   ├── modmaker/            # Mod Maker: template picker, Monaco editor, live validation, Save & Export
 │   │   ├── SceneStudio.tsx      # Three.js 3D diorama with .bob/.cob binary parser
 │   │   └── McpHub.tsx           # Ballistica MCP Hub status & tools
 │   ├── services/
 │   │   ├── api.ts               # Typed client for studio REST endpoints
 │   │   └── bobCobParser.ts      # TypeScript .bob / .cob ArrayBuffer binary decoder
 │   ├── App.tsx                  # Main layout & active tab state
-│   ├── App.css                  # Sleek minimalist Obsidian/Zinc styling
+│   ├── App.css                  # Layout & shared components
+│   ├── styles/theme.css         # Clay theme tokens, fonts & material recipes
 │   └── main.tsx                 # React DOM bootstrapper
 ├── src-tauri/                   # Tauri v2 Rust Desktop Shell
 │   ├── Cargo.toml               # Rust dependencies (tauri, tokio, etc.)
@@ -60,12 +65,12 @@ npm run tauri build
 ```
 The compiled native application bundle is generated at:
 ```text
-src-tauri/target/release/bundle/macos/BombStation Studio.app
+src-tauri/target/release/bundle/macos/BombStation.app
 ```
 
 To launch the compiled desktop app directly:
 ```bash
-open "src-tauri/target/release/bundle/macos/BombStation Studio.app"
+open "src-tauri/target/release/bundle/macos/BombStation.app"
 ```
 
 ---
@@ -76,7 +81,7 @@ open "src-tauri/target/release/bundle/macos/BombStation Studio.app"
 - ⚡ **Server Console & Operations:** Start, Stop, and Restart dedicated Ballistica servers with real-time log streaming, severity filtering, and interactive stdin REPL.
 - ⚙️ **Config Studio:** Full visual form and raw TOML editor for all 25+ `config.toml` settings with 1-click presets (Classic FFA, 999 Players, LAN Tourney).
 - 🧩 **Plugin Manager:** 1-click install/uninstall for verified repository plugins and local custom mods directory scanning.
-- 📝 **Code Studio (Monaco Editor):** Embedded VS Code Monaco Editor with Python syntax highlighting, AST syntax validation against Ballistica API 9 rules, and starter templates.
-- 🪐 **3D Arena Studio:** Three.js diorama with drag-and-drop support for Ballistica `.bob` visual meshes and `.cob` collision hulls, node placement (Spawns, Flags, Powerups), and Python coordinate dictionary export.
+- 💣 **Mod Maker:** Start from a template, edit in a bundled (offline) Monaco editor with live Ballistica API 9 validation, save straight to your mods folder (`Ctrl/⌘+S`) and export a distributable ZIP.
+- 🪐 **3D Arena:** Three.js diorama with drag-and-drop support for Ballistica `.bob` visual meshes and `.cob` collision hulls, node placement (Spawns, Flags, Powerups), and Python coordinate dictionary export.
 - 📦 **Mod Build & Export Pipeline:** Automated CLI and in-app packaging of distribution ZIPs via `scripts/build_export.py`.
 - 🤖 **Ballistica MCP Hub:** Integrated inspection for local AI coding assistant integration.

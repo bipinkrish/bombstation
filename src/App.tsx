@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Sidebar, TabId } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ServerOps } from './components/ServerOps';
 import { ConfigStudio } from './components/ConfigStudio';
 import { PluginsManager } from './components/PluginsManager';
-import { CodeStudio } from './components/CodeStudio';
+import { ModMaker } from './components/modmaker/ModMaker';
+import type { OpenRequest } from './components/modmaker/types';
 import { SceneStudio } from './components/SceneStudio';
 import { McpHub } from './components/McpHub';
 import { api, ServerStatus, LogEntry } from './services/api';
@@ -33,16 +34,21 @@ export function App() {
   const [configPath, setConfigPath] = useState('');
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [lastLogId, setLastLogId] = useState(0);
-  const [totalLogs, setTotalLogs] = useState(0);
-  const [codeStudioInitialFile, setCodeStudioInitialFile] = useState<string | null>(null);
+  const [makerRequest, setMakerRequest] = useState<OpenRequest | null>(null);
+  const [makerVisited, setMakerVisited] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const showToast = (message: string) => {
+  const showToast = useCallback((message: string) => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev, { id, message }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 2800);
+  }, []);
+
+  const changeTab = (tab: TabId) => {
+    if (tab === 'maker') setMakerVisited(true);
+    setActiveTab(tab);
   };
 
   // Keyboard shortcut listener for sidebar toggle (Cmd+B / Ctrl+B)
@@ -85,7 +91,6 @@ export function App() {
           setLogs((prev) => [...prev, ...logData.logs].slice(-500));
           setLastLogId(logData.logs[logData.logs.length - 1].id);
         }
-        setTotalLogs(logData.total || 0);
 
         const st = await api.getStatus();
         setServerStatus(st);
@@ -99,77 +104,69 @@ export function App() {
 
   const handleStartServer = async () => {
     if (!executable) {
-      showToast('Please select a server executable path first.');
+      showToast('Choose a server executable first');
       return;
     }
-    showToast('Starting dedicated Ballistica server...');
     try {
       const res = await api.startServer(executable, configPath, modsPath);
       if (res.success) {
-        showToast(`Server started (PID: ${res.status.pid})`);
+        showToast('Server started');
         setServerStatus(res.status);
       } else {
-        showToast(`Failed: ${res.message}`);
+        showToast(res.message);
       }
     } catch (err: any) {
-      showToast(`Error starting server: ${err.message}`);
+      showToast(err.message);
     }
   };
 
   const handleStopServer = async () => {
-    showToast('Stopping BombSquad server...');
     try {
       const res = await api.stopServer();
-      showToast(res.message || 'Server stopped.');
+      showToast(res.message || 'Server stopped');
       setServerStatus(res.status);
     } catch (err: any) {
-      showToast(`Error: ${err.message}`);
+      showToast(err.message);
     }
   };
 
   const handleRestartServer = async () => {
-    showToast('Restarting BombSquad server...');
     try {
       const res = await api.restartServer(executable, configPath, modsPath);
       if (res.success) {
-        showToast(`Server restarted (PID: ${res.status.pid})`);
+        showToast('Server restarted');
         setServerStatus(res.status);
       } else {
-        showToast(`Restart failed: ${res.message}`);
+        showToast(res.message);
       }
     } catch (err: any) {
-      showToast(`Error: ${err.message}`);
+      showToast(err.message);
     }
   };
 
   const tabTitles: { [k in TabId]: string } = {
-    server: 'Server Operations',
-    config: 'Server Configuration',
-    plugins: 'Plugins & Mods Manager',
-    code: 'Ballistica Code Studio',
-    scene: '3D Arena & Assets',
-    mcp: 'AI & MCP Hub',
+    server: 'Server',
+    config: 'Settings',
+    plugins: 'Plugins',
+    maker: 'Mod Maker',
+    scene: 'Arena',
+    mcp: 'AI',
   };
 
   return (
     <div className="macos-app-container">
       <Sidebar
         activeTab={activeTab}
-        onTabChange={setActiveTab}
-        serverRunning={serverStatus.running}
+        onTabChange={changeTab}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
       />
 
       <div className="macos-main-area">
         <Header
-          activeTabTitle={tabTitles[activeTab]}
-          serverStatus={serverStatus}
+          title={tabTitles[activeTab]}
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
-          onStartServer={handleStartServer}
-          onStopServer={handleStopServer}
-          onRestartServer={handleRestartServer}
         />
 
         <main className="macos-content-viewport">
@@ -181,8 +178,11 @@ export function App() {
               setModsPath={setModsPath}
               configPath={configPath}
               setConfigPath={setConfigPath}
+              serverStatus={serverStatus}
+              onStart={handleStartServer}
+              onStop={handleStopServer}
+              onRestart={handleRestartServer}
               logs={logs}
-              totalLogs={totalLogs}
               onClearLogs={() => setLogs([])}
               showToast={showToast}
             />
@@ -195,33 +195,30 @@ export function App() {
           {activeTab === 'plugins' && (
             <PluginsManager
               modsPath={modsPath}
-              onEditPluginInCodeStudio={(filename) => {
-                setCodeStudioInitialFile(filename);
-                setActiveTab('code');
+              onEditPlugin={(name) => {
+                setMakerRequest({ name });
+                changeTab('maker');
               }}
-              showToast={showToast}
-            />
-          )}
-
-          {activeTab === 'code' && (
-            <CodeStudio
-              modsPath={modsPath}
-              initialFile={codeStudioInitialFile}
               showToast={showToast}
             />
           )}
 
           {activeTab === 'scene' && (
             <SceneStudio
-              onSendToCodeStudio={(_coordsSnippet) => {
-                setActiveTab('code');
-                showToast('Coordinates sent to Code Studio');
+              onSendToMaker={() => {
+                changeTab('maker');
+                showToast('Coordinates ready for your mod');
               }}
               showToast={showToast}
             />
           )}
 
           {activeTab === 'mcp' && <McpHub />}
+          {makerVisited && (
+            <div className="tab-pane" hidden={activeTab !== 'maker'}>
+              <ModMaker modsPath={modsPath} openRequest={makerRequest} showToast={showToast} />
+            </div>
+          )}
         </main>
       </div>
 
