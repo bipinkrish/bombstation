@@ -280,6 +280,10 @@
 
 .lm-turn { align-self: flex-start; }
 
+.lm-dock { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; min-width: 0; }
+.lm-modes { align-self: flex-start; }
+.lm-modes .segmented-tab { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
 .lm-assets {
   display: flex;
   gap: 8px;

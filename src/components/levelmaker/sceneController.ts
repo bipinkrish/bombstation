@@ -37,7 +37,7 @@ export interface ControllerHost {
   checkpoint(): void;
   update(fn: (level: Level) => Level): void;
   placeBlock(block: Omit<Block, 'id'>): void;
-  placeMarker(kind: MarkerKind, at: { x: number; y: number; z: number }): void;
+  placeMarker(kind: MarkerKind, at: { x: number; y: number; z: number }, team?: Team): void;
   erase(selection: NonNullable<Selection>): void;
 }
 
@@ -56,7 +56,7 @@ interface Entry<T extends THREE.Object3D> {
 type AssetTarget = {
   ghost: [number, number, number, number, number, number];
   block?: Omit<Block, 'id'>;
-  marker?: { kind: MarkerKind; at: { x: number; y: number; z: number } };
+  marker?: { kind: MarkerKind; team: Team; at: { x: number; y: number; z: number } };
 };
 
 type Surface = { point: THREE.Vector3; normal: THREE.Vector3; blockId: string | null };
@@ -712,7 +712,7 @@ export class SceneController {
       y: round3(surface.point.y),
       z: clampCoord(snap(surface.point.z, MARKER_GRID)),
     };
-    return { marker: { kind: asset.kind, at }, ghost: [at.x, at.y, at.z, 1, 1.6, 1] };
+    return { marker: { kind: asset.kind, team: asset.team, at }, ghost: [at.x, at.y, at.z, 1, 1.6, 1] };
   }
 
   previewAsset(asset: Asset, clientX: number, clientY: number) {
@@ -732,7 +732,7 @@ export class SceneController {
     this.clearPreview();
     if (!target) return;
     if (target.block) this.host.placeBlock(target.block);
-    else if (target.marker) this.host.placeMarker(target.marker.kind, target.marker.at);
+    else if (target.marker) this.host.placeMarker(target.marker.kind, target.marker.at, target.marker.team);
   }
 
   /** Small pictures of everything in the browser, drawn with the same art as the editor. */
@@ -779,12 +779,17 @@ export class SceneController {
       const material = this.pieceMaterial(piece.data.atlas);
       if (material) shoot(`piece:${piece.data.id}`, new THREE.Mesh(piece.geometry, material));
     }
-    for (const kind of ['spawn', 'flag', 'powerup', 'tnt'] as const) {
-      const m: Marker = { id: kind, kind, team: kind === 'flag' ? 'blue' : kind === 'spawn' ? 'red' : null, x: 0, y: 0, z: 0 };
+    const variants: [MarkerKind, Team][] = [
+      ['spawn', null], ['spawn', 'blue'], ['spawn', 'red'],
+      ['flag', 'blue'], ['flag', 'red'], ['flag', 'center'],
+      ['powerup', null], ['tnt', null],
+    ];
+    for (const [kind, team] of variants) {
+      const m: Marker = { id: kind, kind, team, x: 0, y: 0, z: 0 };
       const group =
         (kind === 'tnt' || kind === 'powerup' ? this.propMarker(kind) : kind === 'spawn' ? this.spawnMarker(m) : null) ??
         buildMarker(m);
-      shoot(`marker:${kind}`, group);
+      shoot(`marker:${kind}:${team ?? 'any'}`, group);
       this.disposeObject(group);
     }
 
@@ -881,11 +886,16 @@ export class SceneController {
     }
 
     if (surface.normal.y > 0.3) {
-      this.host.placeMarker(tool, {
-        x: clampCoord(snap(surface.point.x, MARKER_GRID)),
-        y: round3(surface.point.y),
-        z: clampCoord(snap(surface.point.z, MARKER_GRID)),
-      });
+      const team = this.host.getBrush().team;
+      this.host.placeMarker(
+        tool,
+        {
+          x: clampCoord(snap(surface.point.x, MARKER_GRID)),
+          y: round3(surface.point.y),
+          z: clampCoord(snap(surface.point.z, MARKER_GRID)),
+        },
+        team === 'auto' ? undefined : team,
+      );
     }
   };
 

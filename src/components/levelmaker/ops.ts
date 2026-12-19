@@ -1,5 +1,6 @@
 import { blockSurfaceAt } from './geometry';
-import type { Block, Dir, Level, Marker } from './types';
+import { missing } from './modes';
+import type { Block, Dir, Level, Marker, Mode, Team } from './types';
 
 let counter = 0;
 export const newId = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
@@ -36,6 +37,28 @@ export function ridersOf(level: Level, block: Block): Marker[] {
   });
 }
 
+/** Switch mode and drop any missing flags and spawns onto the level: blue on the left, red on the right, the hill in the middle. */
+export function withMode(level: Level, mode: Mode): Level {
+  const next: Level = { ...level, mode };
+  const need = missing(next);
+  if (need.length === 0 || level.blocks.length === 0) return next;
+  const byX = [...level.blocks].sort((a, b) => a.x - b.x);
+  const meanX = level.blocks.reduce((s, b) => s + b.x, 0) / level.blocks.length;
+  const meanZ = level.blocks.reduce((s, b) => s + b.z, 0) / level.blocks.length;
+  const middle = [...level.blocks].sort(
+    (a, b) => Math.hypot(a.x - meanX, a.z - meanZ) - Math.hypot(b.x - meanX, b.z - meanZ),
+  )[0];
+  const spot = (team: Team): Block => (team === 'blue' ? byX[0] : team === 'red' ? byX[byX.length - 1] : middle);
+  const added: Marker[] = need.map((spec) => {
+    const block = spot(spec.team);
+    const offset = Math.min(1.5, block.d / 4);
+    const x = block.x;
+    const z = block.z + (spec.kind === 'spawn' ? offset : -offset);
+    return { id: newId(), kind: spec.kind, team: spec.team, x, y: surfaceY(level, x, z) ?? block.y + block.h, z };
+  });
+  return { ...next, markers: [...level.markers, ...added] };
+}
+
 export interface Problem {
   severity: 'error' | 'warning';
   message: string;
@@ -44,13 +67,7 @@ export interface Problem {
 export function findProblems(level: Level): Problem[] {
   const problems: Problem[] = [];
   if (level.blocks.length === 0) problems.push({ severity: 'error', message: 'Add a block' });
-  if (!level.markers.some((m) => m.kind === 'spawn')) {
-    problems.push({ severity: 'error', message: 'Add a spawn' });
-  }
-  const flags = new Set(level.markers.filter((m) => m.kind === 'flag').map((m) => m.team));
-  if (flags.has('blue') !== flags.has('red')) {
-    problems.push({ severity: 'warning', message: 'Team flags need both blue and red' });
-  }
+  for (const spec of missing(level)) problems.push({ severity: 'error', message: spec.label });
   const floating = level.markers.filter((m) => {
     const y = surfaceY(level, m.x, m.z);
     return y === null || Math.abs(y - m.y) > 0.6;

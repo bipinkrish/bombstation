@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../services/api';
-import { DIRS, clampCoord, findProblems, newId, ridersOf, turnPatch } from './ops';
+import { inferMode } from './modes';
+import { DIRS, clampCoord, findProblems, newId, ridersOf, turnPatch, withMode } from './ops';
 import { createLevel, type PresetId } from './presets';
-import type { Block, Brush, Level, Marker, MarkerKind, Selection, ThemeId, Tool, Team } from './types';
+import type { Block, Brush, Level, Marker, MarkerKind, Mode, Selection, ThemeId, Tool, Team } from './types';
 
 const STORAGE_KEY = 'bombstation.level.v1';
 const HISTORY_LIMIT = 100;
@@ -25,7 +26,7 @@ function loadSaved(): Level {
     if (raw) {
       const parsed = JSON.parse(raw) as Level;
       if (Array.isArray(parsed.blocks) && Array.isArray(parsed.markers) && typeof parsed.name === 'string') {
-        return parsed;
+        return { ...parsed, mode: parsed.mode ?? inferMode(parsed.markers) };
       }
     }
   } catch {
@@ -42,7 +43,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   const [history, setHistory] = useState<History>(() => ({ past: [], present: loadSaved(), future: [] }));
   const [tool, setToolState] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
-  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z', piece: null });
+  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z', piece: null, team: 'auto' });
   const [installing, setInstalling] = useState(false);
   const [frameToken, setFrameToken] = useState(0);
 
@@ -105,7 +106,15 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
 
   const setTool = useCallback((next: Tool) => {
     setToolState(next);
+    setBrush((b) => (b.team === 'auto' ? b : { ...b, team: 'auto' }));
     if (next !== 'select') setSelection(null);
+  }, []);
+
+  /** Arm a spawn, flag, powerup or TNT with a specific team. */
+  const pickMarker = useCallback((kind: MarkerKind, team: Team) => {
+    setToolState(kind);
+    setBrush((b) => ({ ...b, team }));
+    setSelection(null);
   }, []);
 
   const placeBlock = useCallback(
@@ -119,9 +128,9 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   );
 
   const placeMarker = useCallback(
-    (kind: MarkerKind, at: { x: number; y: number; z: number }) => {
-      let team: Team = null;
-      if (kind === 'flag') {
+    (kind: MarkerKind, at: { x: number; y: number; z: number }, chosen?: Team) => {
+      let team: Team = chosen ?? null;
+      if (kind === 'flag' && chosen === undefined) {
         const taken = new Set(level.markers.filter((m) => m.kind === 'flag').map((m) => m.team));
         team = !taken.has('blue') ? 'blue' : !taken.has('red') ? 'red' : 'center';
       }
@@ -218,6 +227,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
     patchBlock(block.id, turnPatch(block, DIRS[(DIRS.indexOf(block.dir) + 1) % DIRS.length]));
   }, [selection, level, patchBlock]);
 
+  const setMode = useCallback((mode: Mode) => commit((l) => withMode(l, mode)), [commit]);
   const setName = useCallback((name: string) => commit((l) => ({ ...l, name })), [commit]);
   const setTheme = useCallback((theme: ThemeId) => commit((l) => ({ ...l, theme })), [commit]);
 
@@ -256,6 +266,8 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     setTool,
+    pickMarker,
+    setMode,
     setBrush,
     setSelection,
     checkpoint,

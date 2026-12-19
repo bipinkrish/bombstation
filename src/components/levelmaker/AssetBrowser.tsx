@@ -2,23 +2,21 @@ import { Bomb, Flag, Gift, Shapes, User, type LucideIcon } from 'lucide-react';
 import type { GamePiece } from '../../services/api';
 import { assetDrag } from './assetDrag';
 import type { ThumbnailMap } from './sceneController';
-import type { Asset, Brush, MarkerKind, Tool } from './types';
+import { MODES, objectKey } from './modes';
+import type { Asset, Brush, MarkerKind, Mode, Team, Tool } from './types';
 
 interface AssetBrowserProps {
   pieces: GamePiece[];
   thumbnails: ThumbnailMap;
+  mode: Mode;
+  onMode: (mode: Mode) => void;
   tool: Tool;
   brush: Brush;
-  onPickMarker: (kind: MarkerKind) => void;
+  onPickMarker: (kind: MarkerKind, team: Team) => void;
   onPickPiece: (id: string) => void;
 }
 
-const OBJECTS: { kind: MarkerKind; label: string; icon: LucideIcon }[] = [
-  { kind: 'spawn', label: 'Spawn', icon: User },
-  { kind: 'flag', label: 'Flag', icon: Flag },
-  { kind: 'powerup', label: 'Powerup', icon: Gift },
-  { kind: 'tnt', label: 'TNT', icon: Bomb },
-];
+const KIND_ICONS: Record<MarkerKind, LucideIcon> = { spawn: User, flag: Flag, powerup: Gift, tnt: Bomb };
 
 interface TileProps {
   asset: Asset;
@@ -54,33 +52,49 @@ function Tile({ asset, label, image, icon: Icon, active, onPick }: TileProps) {
   );
 }
 
-export function AssetBrowser({ pieces, thumbnails, tool, brush, onPickMarker, onPickPiece }: AssetBrowserProps) {
+export function AssetBrowser({ pieces, thumbnails, mode, onMode, tool, brush, onPickMarker, onPickPiece }: AssetBrowserProps) {
   const currentPiece = brush.piece ?? pieces[0]?.id;
   return (
-    <div className="lm-assets" aria-label="Assets">
-      {OBJECTS.map(({ kind, label, icon }) => (
-        <Tile
-          key={kind}
-          asset={{ type: 'marker', kind }}
-          label={label}
-          image={thumbnails[`marker:${kind}`]}
-          icon={icon}
-          active={tool === kind}
-          onPick={() => onPickMarker(kind)}
-        />
-      ))}
-      {pieces.length > 0 && <div className="lm-assets-divider" />}
-      {pieces.map((p) => (
-        <Tile
-          key={p.id}
-          asset={{ type: 'piece', id: p.id }}
-          label={p.label}
-          image={thumbnails[`piece:${p.id}`]}
-          icon={Shapes}
-          active={tool === 'piece' && currentPiece === p.id}
-          onPick={() => onPickPiece(p.id)}
-        />
-      ))}
+    <div className="lm-dock">
+      <div className="segmented-control lm-modes" role="radiogroup" aria-label="Game type">
+        {MODES.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            role="radio"
+            aria-checked={mode === id}
+            className={`segmented-tab ${mode === id ? 'active' : ''}`}
+            onClick={() => onMode(id)}
+          >
+            <Icon size={15} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+      <div className="lm-assets" aria-label="Assets">
+        {(MODES.find((m) => m.id === mode) ?? MODES[0]).objects.map(({ kind, team, label }) => (
+          <Tile
+            key={objectKey(kind, team)}
+            asset={{ type: 'marker', kind, team }}
+            label={label}
+            image={thumbnails[`marker:${objectKey(kind, team)}`]}
+            icon={KIND_ICONS[kind]}
+            active={tool === kind && brush.team === team}
+            onPick={() => onPickMarker(kind, team)}
+          />
+        ))}
+        {pieces.length > 0 && <div className="lm-assets-divider" />}
+        {pieces.map((p) => (
+          <Tile
+            key={p.id}
+            asset={{ type: 'piece', id: p.id }}
+            label={p.label}
+            image={thumbnails[`piece:${p.id}`]}
+            icon={Shapes}
+            active={tool === 'piece' && currentPiece === p.id}
+            onPick={() => onPickPiece(p.id)}
+          />
+        ))}
+      </div>
     </div>
   );
 }

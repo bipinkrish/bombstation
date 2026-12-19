@@ -2,6 +2,7 @@ export type ThemeId = 'day' | 'sunset' | 'night';
 export type Dir = '+x' | '-x' | '+z' | '-z';
 export type MarkerKind = 'spawn' | 'flag' | 'powerup' | 'tnt';
 export type Team = 'blue' | 'red' | 'center' | null;
+export type Mode = 'ffa' | 'ctf' | 'koth';
 export type Tool = 'select' | 'box' | 'ramp' | 'piece' | 'spawn' | 'flag' | 'powerup' | 'tnt' | 'erase';
 
 export interface Block {
@@ -33,6 +34,7 @@ export interface Marker {
 export interface Level {
   name: string;
   theme: ThemeId;
+  mode: Mode;
   blocks: Block[];
   markers: Marker[];
 }
@@ -42,10 +44,12 @@ export interface Brush {
   mat: number;
   dir: Dir;
   piece: string | null;
+  /** Team for the next spawn or flag; 'auto' picks one. */
+  team: Team | 'auto';
 }
 
 /** Something that can be dragged out of the asset browser into the level. */
-export type Asset = { type: 'piece'; id: string } | { type: 'marker'; kind: MarkerKind };
+export type Asset = { type: 'piece'; id: string } | { type: 'marker'; kind: MarkerKind; team: Team };
 
 export type Selection = { type: 'block' | 'marker'; id: string } | null;
 

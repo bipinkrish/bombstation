@@ -67,6 +67,35 @@ class FakeAssets:
         return self.PIECE if piece_id == self.PIECE["id"] else None
 
 
+class ModeTest(unittest.TestCase):
+    def python_for(self, level):
+        return build_level(level)["python"]
+
+    def test_capture_the_flag_offers_team_flag_first(self):
+        source = self.python_for({**LEVEL, "mode": "ctf"})
+        self.assertIn("['team_flag', 'melee']", source)
+        self.assertIn("'flag1'", source)
+        self.assertIn("'flag2'", source)
+
+    def test_hill_mode_uses_the_centre_flag(self):
+        level = {**LEVEL, "mode": "koth", "markers": [LEVEL["markers"][0], {"kind": "flag", "x": 0, "y": 1, "z": 0, "team": "center"}]}
+        source = self.python_for(level)
+        self.assertIn("'king_of_the_hill'", source)
+        self.assertIn("'flag_default'", source)
+
+    def test_modes_check_for_what_they_need(self):
+        with self.assertRaises(LevelError):
+            build_level({**LEVEL, "mode": "ctf", "markers": LEVEL["markers"][:3]})
+        with self.assertRaises(LevelError):
+            build_level({**LEVEL, "mode": "koth"})
+        with self.assertRaises(LevelError):
+            build_level({**LEVEL, "mode": "ffa", "markers": [LEVEL["markers"][4]]})
+
+    def test_free_for_all_is_just_melee(self):
+        source = self.python_for({**LEVEL, "mode": "ffa"})
+        self.assertIn("['melee']", source)
+
+
 class PieceTest(unittest.TestCase):
     BLOCK = {"kind": "piece", "piece": "the_pad_level:0", "x": 10, "y": 2, "z": -3, "w": 4, "h": 3, "d": 2, "dir": "+z"}
 

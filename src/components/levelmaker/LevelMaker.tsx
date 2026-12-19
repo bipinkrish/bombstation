@@ -267,9 +267,11 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
         <AssetBrowser
           pieces={game.pieces ?? []}
           thumbnails={thumbnails}
+          mode={level.mode}
+          onMode={maker.setMode}
           tool={maker.tool}
           brush={maker.brush}
-          onPickMarker={maker.setTool}
+          onPickMarker={maker.pickMarker}
           onPickPiece={(piece) => {
             maker.setBrush({ ...maker.brush, piece });
             maker.setTool('piece');

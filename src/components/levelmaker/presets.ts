@@ -1,4 +1,5 @@
 import { newId } from './ops';
+import { inferMode } from './modes';
 import type { Block, Dir, Level, Marker, MarkerKind, Team } from './types';
 
 export type PresetId = 'arena' | 'islands' | 'pyramid' | 'flat';
@@ -23,6 +24,11 @@ const marker = (kind: MarkerKind, x: number, y: number, z: number, team: Team = 
 });
 
 export function createLevel(preset: PresetId, name = 'My Level'): Level {
+  const level = buildPreset(preset, name);
+  return { ...level, mode: inferMode(level.markers) };
+}
+
+function buildPreset(preset: PresetId, name: string): Omit<Level, 'mode'> {
   switch (preset) {
     case 'arena':
       return {

@@ -6,6 +6,7 @@ A design is JSON:
     {
       "name": "My Level",
       "theme": "day" | "sunset" | "night",
+      "mode": "ffa" | "ctf" | "koth",
       "blocks": [{"kind": "box" | "ramp" | "piece", "x", "y", "z", "w", "h", "d",
                   "mat": 0-4, "dir": "+x" | "-x" | "+z" | "-z", "piece": "<map>:<n>"}],
       "markers": [{"kind": "spawn" | "flag" | "powerup" | "tnt",
@@ -165,7 +166,18 @@ def _clean(level: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
-    return {"name": name, "theme": theme, "blocks": blocks, "markers": markers}
+    flag_teams = {m["team"] for m in markers if m["kind"] == "flag"}
+    mode = level.get("mode")
+    if mode not in ("ffa", "ctf", "koth"):
+        mode = "ctf" if {"blue", "red"} <= flag_teams else "koth" if "center" in flag_teams else "ffa"
+    if not any(m["kind"] == "spawn" for m in markers):
+        raise LevelError("Place a spawn")
+    if mode == "ctf" and not {"blue", "red"} <= flag_teams:
+        raise LevelError("Capture the flag needs a blue flag and a red flag")
+    if mode == "koth" and "center" not in flag_teams:
+        raise LevelError("King of the hill needs a hill flag")
+
+    return {"name": name, "theme": theme, "mode": mode, "blocks": blocks, "markers": markers}
 
 
 def _solid(verts: list[Vec3], faces: list[tuple[int, ...]]) -> list[tuple[Triangle, Vec3]]:
@@ -414,14 +426,13 @@ def _bounds(blocks: list[dict[str, Any]]) -> tuple[tuple[float, ...], tuple[floa
     return interest, play
 
 
-def play_types(markers: list[dict[str, Any]]) -> list[str]:
-    types = ["melee"]
-    teams = {m["team"] for m in markers if m["kind"] == "flag"}
-    if "center" in teams:
-        types += ["keep_away", "king_of_the_hill"]
-    if {"blue", "red"} <= teams:
-        types.append("team_flag")
-    return types
+def play_types(mode: str) -> list[str]:
+    """Game types the map offers. Every map also allows plain free-for-all rounds."""
+    if mode == "ctf":
+        return ["team_flag", "melee"]
+    if mode == "koth":
+        return ["king_of_the_hill", "keep_away", "melee"]
+    return ["melee"]
 
 
 MAP_TEMPLATE = '''# ba_meta require api 9
@@ -584,7 +595,7 @@ def build_level(level: dict[str, Any], assets: Any = None) -> dict[str, Any]:
         + ",\n        'map_bounds': "
         + _tuple(play)
         + ",\n    }",
-        types=play_types(clean["markers"]),
+        types=play_types(clean["mode"]),
     )
     return {"slug": slug, "name": clean["name"], "python": python, "meshes": meshes}
 
