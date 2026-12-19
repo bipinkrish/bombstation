@@ -2,7 +2,7 @@ export type ThemeId = 'day' | 'sunset' | 'night';
 export type Dir = '+x' | '-x' | '+z' | '-z';
 export type MarkerKind = 'spawn' | 'flag' | 'powerup' | 'tnt' | 'goal';
 export type Team = 'blue' | 'red' | 'center' | null;
-export type Mode = 'ffa' | 'ctf' | 'koth' | 'hockey' | 'football';
+export type Mode = 'ffa' | 'ctf' | 'koth' | 'goals' | 'zone';
 export type Tool = 'select' | 'box' | 'ramp' | 'piece' | 'spawn' | 'flag' | 'powerup' | 'tnt' | 'goal' | 'erase';
 
 export interface Block {
@@ -29,16 +29,30 @@ export interface Marker {
   x: number;
   y: number;
   z: number;
+  /** For powerups: 'random', one of the game's types, or the id of a custom powerup. */
+  power?: string;
   /** Size of a goal zone. */
   w?: number;
   h?: number;
   d?: number;
 }
 
+/** A powerup made here: it looks like one of the game's and grants a mix of them. */
+export interface CustomPowerup {
+  id: string;
+  name: string;
+  look: string;
+  effects: string[];
+  respawn: number;
+}
+
 export interface Level {
   name: string;
   theme: ThemeId;
   mode: Mode;
+  /** Near-zero friction floor, like the hockey stadium. */
+  ice?: boolean;
+  powerups: CustomPowerup[];
   blocks: Block[];
   markers: Marker[];
 }
@@ -50,10 +64,14 @@ export interface Brush {
   piece: string | null;
   /** Team for the next spawn or flag; 'auto' picks one. */
   team: Team | 'auto';
+  power: string;
 }
 
 /** Something that can be dragged out of the asset browser into the level. */
-export type Asset = { type: 'piece'; id: string } | { type: 'marker'; kind: MarkerKind; team: Team };
+export type Asset =
+  | { type: 'piece'; id: string }
+  | { type: 'shape'; kind: 'box' | 'ramp' }
+  | { type: 'marker'; kind: MarkerKind; team: Team; power?: string };
 
 export type Selection = { type: 'block' | 'marker'; id: string } | null;
 

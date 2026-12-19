@@ -10,12 +10,13 @@ import {
   Loader2,
   Moon,
   Redo2,
+  Snowflake,
   Sun,
   Sunset,
   Undo2,
   type LucideIcon,
 } from 'lucide-react';
-import { AssetBrowser } from './AssetBrowser';
+import { AssetPanel } from './AssetPanel';
 import { GamePanel } from './GamePanel';
 import { Inspector } from './Inspector';
 import { TOOLS, Toolbar } from './Toolbar';
@@ -27,7 +28,8 @@ import { useGameInstall } from '../../services/useGameInstall';
 import { useGameBackdrop } from './useGameBackdrop';
 import { useLevelMaker } from './useLevelMaker';
 import type { ThumbnailMap } from './sceneController';
-import type { ThemeId } from './types';
+import { MODES } from './modes';
+import type { Mode, ThemeId } from './types';
 import './LevelMaker.css';
 
 interface LevelMakerProps {
@@ -283,20 +285,6 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
           />
         </div>
 
-        <AssetBrowser
-          pieces={game.pieces ?? []}
-          thumbnails={thumbnails}
-          mode={level.mode}
-          onMode={maker.setMode}
-          tool={maker.tool}
-          brush={maker.brush}
-          onPickMarker={maker.pickMarker}
-          onPickPiece={(piece) => {
-            maker.setBrush({ ...maker.brush, piece });
-            maker.setTool('piece');
-          }}
-        />
-
         <div className="lm-status">
           {problems.length === 0 ? (
             <CheckCircle2 size={16} className="lm-ok" aria-label="No problems" />
@@ -322,18 +310,60 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
         </div>
       </section>
 
+      <div className="lm-side">
+        <div className="lm-gametype">
+          <select
+            className="macos-input"
+            value={level.mode}
+            onChange={(e) => maker.setMode(e.target.value as Mode)}
+            aria-label="Game type"
+          >
+            {MODES.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+          <button
+            className={`macos-icon-btn ${level.ice ? 'lm-on' : ''}`}
+            onClick={() => maker.setIce(!level.ice)}
+            aria-pressed={!!level.ice}
+            title="Icy floor"
+            aria-label="Icy floor"
+          >
+            <Snowflake size={15} />
+          </button>
+        </div>
       <Inspector
         level={level}
         tool={maker.tool}
         brush={maker.brush}
         selection={maker.selection}
         pieces={game.pieces ?? []}
+        powerups={level.powerups}
         onBrush={maker.setBrush}
         onPatchBlock={maker.patchBlock}
         onPatchMarker={maker.patchMarker}
         onDuplicate={maker.duplicateSelected}
         onDelete={maker.deleteSelected}
       />
+        <AssetPanel
+          mode={level.mode}
+          pieces={game.pieces ?? []}
+          powerups={level.powerups}
+          thumbnails={thumbnails}
+          tool={maker.tool}
+          brush={maker.brush}
+          onPickMarker={maker.pickMarker}
+          onPickPiece={(piece) => {
+            maker.setBrush({ ...maker.brush, piece });
+            maker.setTool('piece');
+          }}
+          onPickShape={maker.setTool}
+          onSavePowerup={maker.savePowerup}
+          onDeletePowerup={maker.deletePowerup}
+        />
+      </div>
     </div>
   );
 }

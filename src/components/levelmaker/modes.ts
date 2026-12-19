@@ -1,4 +1,4 @@
-import { Crown, Flag, Snowflake, Swords, Trophy, type LucideIcon } from 'lucide-react';
+import { Crown, Flag, Goal, Swords, Target, type LucideIcon } from 'lucide-react';
 import type { Level, Marker, MarkerKind, Mode, Team } from './types';
 
 export interface ObjectSpec {
@@ -14,7 +14,6 @@ export const MODES: { id: Mode; label: string; icon: LucideIcon; objects: Object
     icon: Swords,
     objects: [
       { kind: 'spawn', team: null, label: 'Spawn' },
-      { kind: 'powerup', team: null, label: 'Powerup' },
       { kind: 'tnt', team: null, label: 'TNT' },
     ],
   },
@@ -27,7 +26,6 @@ export const MODES: { id: Mode; label: string; icon: LucideIcon; objects: Object
       { kind: 'flag', team: 'red', label: 'Red flag' },
       { kind: 'spawn', team: 'blue', label: 'Blue spawn' },
       { kind: 'spawn', team: 'red', label: 'Red spawn' },
-      { kind: 'powerup', team: null, label: 'Powerup' },
       { kind: 'tnt', team: null, label: 'TNT' },
     ],
   },
@@ -38,32 +36,41 @@ export const MODES: { id: Mode; label: string; icon: LucideIcon; objects: Object
     objects: [
       { kind: 'flag', team: 'center', label: 'Hill flag' },
       { kind: 'spawn', team: null, label: 'Spawn' },
-      { kind: 'powerup', team: null, label: 'Powerup' },
       { kind: 'tnt', team: null, label: 'TNT' },
     ],
   },
-  ...(['hockey', 'football'] as const).map((id) => {
-    const ball = id === 'hockey' ? 'Puck' : 'Ball';
-    return {
-      id,
-      label: id === 'hockey' ? 'Ice hockey' : 'Football',
-      icon: id === 'hockey' ? Snowflake : Trophy,
-      objects: [
-        { kind: 'goal' as const, team: 'blue' as const, label: 'Blue scores' },
-        { kind: 'goal' as const, team: 'red' as const, label: 'Red scores' },
-        { kind: 'flag' as const, team: 'center' as const, label: `${ball} spot` },
-        { kind: 'spawn' as const, team: 'blue' as const, label: 'Blue spawn' },
-        { kind: 'spawn' as const, team: 'red' as const, label: 'Red spawn' },
-        { kind: 'powerup' as const, team: null, label: 'Powerup' },
-      ],
-    };
-  }),
+  {
+    id: 'goals',
+    label: 'Goals',
+    icon: Goal,
+    objects: [
+      { kind: 'goal', team: 'blue', label: 'Blue scores' },
+      { kind: 'goal', team: 'red', label: 'Red scores' },
+      { kind: 'flag', team: 'center', label: 'Puck spot' },
+      { kind: 'spawn', team: 'blue', label: 'Blue spawn' },
+      { kind: 'spawn', team: 'red', label: 'Red spawn' },
+      { kind: 'tnt', team: null, label: 'TNT' },
+    ],
+  },
+  {
+    id: 'zone',
+    label: 'End zone',
+    icon: Target,
+    objects: [
+      { kind: 'goal', team: 'blue', label: 'Blue scores' },
+      { kind: 'goal', team: 'red', label: 'Red scores' },
+      { kind: 'flag', team: 'center', label: 'Flag spot' },
+      { kind: 'spawn', team: 'blue', label: 'Blue spawn' },
+      { kind: 'spawn', team: 'red', label: 'Red spawn' },
+      { kind: 'tnt', team: null, label: 'TNT' },
+    ],
+  },
 ];
 
-const SPORT_NEEDS = (ball: string): ObjectSpec[] => [
-  { kind: 'goal', team: 'blue', label: 'Place the goal blue scores in' },
-  { kind: 'goal', team: 'red', label: 'Place the goal red scores in' },
-  { kind: 'flag', team: 'center', label: `Place the ${ball} spot` },
+const SPORT_NEEDS = (what: string, spot: string): ObjectSpec[] => [
+  { kind: 'goal', team: 'blue', label: `Place the ${what} blue scores in` },
+  { kind: 'goal', team: 'red', label: `Place the ${what} red scores in` },
+  { kind: 'flag', team: 'center', label: `Place the ${spot} spot` },
   { kind: 'spawn', team: 'blue', label: 'Place a blue spawn' },
   { kind: 'spawn', team: 'red', label: 'Place a red spawn' },
 ];
@@ -81,8 +88,8 @@ export const REQUIRED: Record<Mode, ObjectSpec[]> = {
     { kind: 'flag', team: 'center', label: 'Place the hill flag' },
     { kind: 'spawn', team: null, label: 'Place a spawn' },
   ],
-  hockey: SPORT_NEEDS('puck'),
-  football: SPORT_NEEDS('ball'),
+  goals: SPORT_NEEDS('goal', 'puck'),
+  zone: SPORT_NEEDS('zone', 'flag'),
 };
 
 export const objectKey = (kind: MarkerKind, team: Team) => `${kind}:${team ?? 'any'}`;
@@ -94,6 +101,9 @@ export const satisfies = (m: Marker, spec: ObjectSpec) =>
 export function missing(level: Level): ObjectSpec[] {
   return REQUIRED[level.mode].filter((spec) => !level.markers.some((m) => satisfies(m, spec)));
 }
+
+/** Old saves called these Ice hockey and Football. */
+export const LEGACY_MODES: Record<string, Mode> = { hockey: 'goals', football: 'zone' };
 
 export function inferMode(markers: Marker[]): Mode {
   const teams = new Set(markers.filter((m) => m.kind === 'flag').map((m) => m.team));

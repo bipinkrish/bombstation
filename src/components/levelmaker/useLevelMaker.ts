@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../services/api';
-import { inferMode } from './modes';
+import { LEGACY_MODES, inferMode } from './modes';
 import { DIRS, clampCoord, findProblems, newId, ridersOf, turnPatch, withMode } from './ops';
 import { createLevel, type PresetId } from './presets';
-import type { Block, Brush, Level, Marker, MarkerKind, Mode, Selection, ThemeId, Tool, Team } from './types';
+import type { Block, Brush, CustomPowerup, Level, Marker, MarkerKind, Mode, Selection, ThemeId, Tool, Team } from './types';
 
 const STORAGE_KEY = 'bombstation.level.v1';
 const HISTORY_LIMIT = 100;
@@ -26,7 +26,13 @@ function loadSaved(): Level {
     if (raw) {
       const parsed = JSON.parse(raw) as Level;
       if (Array.isArray(parsed.blocks) && Array.isArray(parsed.markers) && typeof parsed.name === 'string') {
-        return { ...parsed, mode: parsed.mode ?? inferMode(parsed.markers) };
+        const legacy = LEGACY_MODES[parsed.mode as string];
+        return {
+          ...parsed,
+          mode: legacy ?? parsed.mode ?? inferMode(parsed.markers),
+          ice: parsed.ice ?? parsed.mode === ('hockey' as string),
+          powerups: parsed.powerups ?? [],
+        };
       }
     }
   } catch {
@@ -43,7 +49,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   const [history, setHistory] = useState<History>(() => ({ past: [], present: loadSaved(), future: [] }));
   const [tool, setToolState] = useState<Tool>('select');
   const [selection, setSelection] = useState<Selection>(null);
-  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z', piece: null, team: 'auto' });
+  const [brush, setBrush] = useState<Brush>({ h: 1, mat: 0, dir: '-z', piece: null, team: 'auto', power: 'random' });
   const [installing, setInstalling] = useState(false);
   const [frameToken, setFrameToken] = useState(0);
 
@@ -111,9 +117,9 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   }, []);
 
   /** Arm a spawn, flag, powerup or TNT with a specific team. */
-  const pickMarker = useCallback((kind: MarkerKind, team: Team) => {
+  const pickMarker = useCallback((kind: MarkerKind, team: Team, power = 'random') => {
     setToolState(kind);
-    setBrush((b) => ({ ...b, team }));
+    setBrush((b) => ({ ...b, team, power }));
     setSelection(null);
   }, []);
 
@@ -128,7 +134,8 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
   );
 
   const placeMarker = useCallback(
-    (kind: MarkerKind, at: { x: number; y: number; z: number }, chosen?: Team) => {
+    (kind: MarkerKind, at: { x: number; y: number; z: number }, opts: { team?: Team; power?: string } = {}) => {
+      const chosen = opts.team;
       let team: Team = chosen ?? null;
       if (kind === 'flag' && chosen === undefined) {
         const taken = new Set(level.markers.filter((m) => m.kind === 'flag').map((m) => m.team));
@@ -138,7 +145,14 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
         const taken = new Set(level.markers.filter((m) => m.kind === 'goal').map((m) => m.team));
         team = !taken.has('blue') ? 'blue' : 'red';
       }
-      const marker: Marker = { id: newId(), kind, team, ...at, ...(kind === 'goal' ? { w: 3, h: 2.5, d: 6 } : {}) };
+      const marker: Marker = {
+        id: newId(),
+        kind,
+        team,
+        ...at,
+        ...(kind === 'goal' ? { w: 3, h: 2.5, d: 6 } : {}),
+        ...(kind === 'powerup' ? { power: opts.power ?? 'random' } : {}),
+      };
       commit((l) => ({ ...l, markers: [...l.markers, marker] }));
       setSelection({ type: 'marker', id: marker.id });
     },
@@ -231,6 +245,29 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
     patchBlock(block.id, turnPatch(block, DIRS[(DIRS.indexOf(block.dir) + 1) % DIRS.length]));
   }, [selection, level, patchBlock]);
 
+  const setIce = useCallback((ice: boolean) => commit((l) => ({ ...l, ice })), [commit]);
+
+  const savePowerup = useCallback(
+    (powerup: CustomPowerup) =>
+      commit((l) => ({
+        ...l,
+        powerups: l.powerups.some((p) => p.id === powerup.id)
+          ? l.powerups.map((p) => (p.id === powerup.id ? powerup : p))
+          : [...l.powerups, powerup],
+      })),
+    [commit],
+  );
+
+  const deletePowerup = useCallback(
+    (id: string) =>
+      commit((l) => ({
+        ...l,
+        powerups: l.powerups.filter((p) => p.id !== id),
+        markers: l.markers.map((m) => (m.power === id ? { ...m, power: 'random' } : m)),
+      })),
+    [commit],
+  );
+
   const setMode = useCallback((mode: Mode) => commit((l) => withMode(l, mode)), [commit]);
   const setName = useCallback((name: string) => commit((l) => ({ ...l, name })), [commit]);
   const setTheme = useCallback((theme: ThemeId) => commit((l) => ({ ...l, theme })), [commit]);
@@ -240,6 +277,7 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
     (next: Omit<Level, 'blocks' | 'markers'> & { blocks: Omit<Block, 'id'>[]; markers: Omit<Marker, 'id'>[] }) => {
       commit((l) => ({
         ...next,
+        powerups: l.powerups,
         name: next.name || l.name,
         blocks: next.blocks.map((b) => ({ ...b, id: newId() })),
         markers: next.markers.map((m) => ({ ...m, id: newId() })),
@@ -287,6 +325,9 @@ export function useLevelMaker({ modsPath, gameDir, notify }: Options) {
     setTool,
     pickMarker,
     setMode,
+    setIce,
+    savePowerup,
+    deletePowerup,
     setBrush,
     setSelection,
     checkpoint,

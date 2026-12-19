@@ -105,16 +105,16 @@ class SportsTest(unittest.TestCase):
         {"kind": "goal", "x": -7, "y": 1, "z": 0, "team": "red"},
     ]
 
-    def test_hockey_has_goals_a_puck_spot_and_ice(self):
-        source = build_level({**LEVEL, "mode": "hockey", "markers": self.MARKERS})["python"]
+    def test_goals_mode_has_goals_a_puck_spot_and_optional_ice(self):
+        source = build_level({**LEVEL, "mode": "goals", "ice": True, "markers": self.MARKERS})["python"]
         self.assertIn("['hockey', 'melee']", source)
         self.assertIn("ICE = True", source)
         self.assertIn("'goal1': (7, 2.5, 0, 0, 0, 0, 2, 3, 8)", source)
         self.assertIn("'goal2'", source)
         self.assertIn("'flag_default'", source)
 
-    def test_football_is_not_icy(self):
-        source = build_level({**LEVEL, "mode": "football", "markers": self.MARKERS})["python"]
+    def test_end_zone_mode_is_football_without_ice(self):
+        source = build_level({**LEVEL, "mode": "zone", "markers": self.MARKERS})["python"]
         self.assertIn("['football', 'melee']", source)
         self.assertIn("ICE = False", source)
 
@@ -122,9 +122,47 @@ class SportsTest(unittest.TestCase):
         for drop in ("goal", "flag"):
             markers = [m for m in self.MARKERS if m["kind"] != drop]
             with self.assertRaises(LevelError):
-                build_level({**LEVEL, "mode": "hockey", "markers": markers})
+                build_level({**LEVEL, "mode": "goals", "markers": markers})
         with self.assertRaises(LevelError):
-            build_level({**LEVEL, "mode": "football", "markers": self.MARKERS[2:]})
+            build_level({**LEVEL, "mode": "zone", "markers": self.MARKERS[2:]})
+
+    def test_old_sport_names_still_export(self):
+        source = build_level({**LEVEL, "mode": "hockey", "markers": self.MARKERS})["python"]
+        self.assertIn("['hockey', 'melee']", source)
+
+
+class PowerupTest(unittest.TestCase):
+    BASE = [LEVEL["markers"][0]]
+
+    def python_for(self, markers, powerups=None):
+        return build_level({**LEVEL, "mode": "ffa", "markers": self.BASE + markers, "powerups": powerups or []})["python"]
+
+    def test_random_powerups_use_the_engines_drop_points(self):
+        source = self.python_for([{"kind": "powerup", "x": 0, "y": 1, "z": 0, "team": None}])
+        self.assertIn("'powerup_spawn1': (0, 2, 0)", source)
+        self.assertIn("FIXED_POWERUPS = (\n)", source)
+
+    def test_a_chosen_type_becomes_a_fixed_spot(self):
+        source = self.python_for([{"kind": "powerup", "x": 1, "y": 1, "z": 2, "team": None, "power": "shield"}])
+        self.assertIn("((1, 2, 2), 'shield', ('shield',), 20)", source)
+        self.assertNotIn("(1, 2, 2),\n        'flag", source)
+
+    def test_without_random_drops_the_default_ones_are_parked_out_of_bounds(self):
+        source = self.python_for([])
+        self.assertRegex(source, r"'powerup_spawn1': \(0, -\d+")
+
+    def test_custom_powerup_mixes_effects(self):
+        custom = [{"id": "mega", "name": "Mega", "look": "punch", "effects": ["shield", "punch", "health"], "respawn": 12}]
+        marker = {"kind": "powerup", "x": 0, "y": 1, "z": 0, "team": None, "power": "mega"}
+        source = self.python_for([marker], custom)
+        self.assertIn("'punch', ('shield', 'punch', 'health'), 12)", source)
+        compile(source, "level.py", "exec")
+
+    def test_bad_powerups_are_rejected(self):
+        with self.assertRaises(LevelError):
+            self.python_for([{"kind": "powerup", "x": 0, "y": 1, "z": 0, "team": None, "power": "nope"}])
+        with self.assertRaises(LevelError):
+            self.python_for([], [{"id": "x", "name": "x", "look": "punch", "effects": ["fly"], "respawn": 5}])
 
 
 class PieceTest(unittest.TestCase):

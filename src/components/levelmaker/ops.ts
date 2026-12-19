@@ -87,7 +87,8 @@ export function ridersOf(level: Level, block: Block): Marker[] {
 
 /** Switch mode and drop any missing flags and spawns onto the level: blue on the left, red on the right, the hill in the middle. */
 export function withMode(level: Level, mode: Mode): Level {
-  const next: Level = { ...level, mode };
+  // Goals mode is the icy one by default; the floor can still be changed afterwards.
+  const next: Level = { ...level, mode, ice: mode === 'goals' ? true : level.mode === 'goals' ? false : level.ice };
   const need = missing(next);
   if (need.length === 0 || level.blocks.length === 0) return next;
   const byX = [...level.blocks].sort((a, b) => a.x - b.x);

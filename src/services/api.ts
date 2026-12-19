@@ -128,6 +128,7 @@ export interface GameCharacter {
 export interface GamePiece extends GameMesh {
   id: string;
   label: string;
+  category: 'platform' | 'pillar' | 'block';
   atlas: string;
   /** Native width, height and depth. */
   size: [number, number, number];

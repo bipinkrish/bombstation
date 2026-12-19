@@ -42,6 +42,14 @@ WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 PROPS: dict[str, tuple[str, str]] = {
     "tnt": ("tnt", "tnt"),
     "powerup": ("powerup", "powerup_bomb"),
+    "powerup:ice_bombs": ("powerup", "powerup_ice_bombs"),
+    "powerup:punch": ("powerup", "powerup_punch"),
+    "powerup:impact_bombs": ("powerup", "powerup_impact_bombs"),
+    "powerup:land_mines": ("powerup", "powerup_land_mines"),
+    "powerup:sticky_bombs": ("powerup", "powerup_sticky_bombs"),
+    "powerup:shield": ("powerup", "powerup_shield"),
+    "powerup:health": ("powerup", "powerup_health"),
+    "powerup:curse": ("powerup", "powerup_curse"),
 }
 
 
@@ -358,7 +366,10 @@ class GameAssets:
                 else:
                     shape = "Block"
                 label = info.label if n == 0 else f"{info.label} {shape}"
-                found.append({"id": f"{info.id}:{n}", "label": label, "atlas": info.texture, **chunk})
+                category = "platform" if n == 0 else shape.lower()
+                found.append(
+                    {"id": f"{info.id}:{n}", "label": label, "category": category, "atlas": info.texture, **chunk}
+                )
         counts: dict[str, int] = defaultdict(int)
         for piece in found:
             counts[piece["label"]] += 1

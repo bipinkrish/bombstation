@@ -5,6 +5,7 @@ import { ktx2ToTexture } from './ktx2';
 import { blockFaces, isTopFace } from './geometry';
 import { clampCoord, ridersOf, round3, snap, snapToBlocks } from './ops';
 import { FACE_TEXTURES, MATERIALS, TEAM_COLORS, THEMES, type FaceTexture, type ThemeLook } from './palette';
+import { powerLook, POWERUP_TYPES } from './powerups';
 import type { Asset, Block, Brush, Level, Marker, MarkerKind, Selection, Team, Tool } from './types';
 
 export interface BackdropData {
@@ -37,7 +38,7 @@ export interface ControllerHost {
   checkpoint(): void;
   update(fn: (level: Level) => Level): void;
   placeBlock(block: Omit<Block, 'id'>): void;
-  placeMarker(kind: MarkerKind, at: { x: number; y: number; z: number }, team?: Team): void;
+  placeMarker(kind: MarkerKind, at: { x: number; y: number; z: number }, opts?: { team?: Team; power?: string }): void;
   erase(selection: NonNullable<Selection>): void;
 }
 
@@ -56,7 +57,7 @@ interface Entry<T extends THREE.Object3D> {
 type AssetTarget = {
   ghost: [number, number, number, number, number, number];
   block?: Omit<Block, 'id'>;
-  marker?: { kind: MarkerKind; team: Team; at: { x: number; y: number; z: number } };
+  marker?: { kind: MarkerKind; team: Team; power?: string; at: { x: number; y: number; z: number } };
 };
 
 type Surface = { point: THREE.Vector3; normal: THREE.Vector3; blockId: string | null };
@@ -339,7 +340,7 @@ export class SceneController {
   }
 
   private propMarker(name: string): THREE.Group | null {
-    const template = this.props.get(name);
+    const template = this.props.get(name) ?? (name.startsWith('powerup') ? this.props.get('powerup') : undefined);
     if (!template) return null;
     const mesh = new THREE.Mesh(template.geometry, template.material);
     mesh.userData.shared = true;
@@ -558,13 +559,14 @@ export class SceneController {
     const seen = new Set<string>();
     for (const m of level.markers) {
       seen.add(m.id);
-      const sig = [m.kind, m.team, m.x, m.y, m.z, m.w, m.h, m.d].join('|');
+      const look = m.kind === 'powerup' ? powerLook(m.power, level.powerups) : '';
+      const sig = [m.kind, m.team, m.x, m.y, m.z, m.w, m.h, m.d, look].join('|');
       const existing = this.markers.get(m.id);
       if (existing?.sig === sig) continue;
       if (existing) this.disposeObject(existing.object);
       const group =
         (m.kind === 'tnt' || m.kind === 'powerup'
-          ? this.propMarker(m.kind)
+          ? this.propMarker(m.kind === 'powerup' ? look : m.kind)
           : m.kind === 'spawn'
             ? this.spawnMarker(m)
             : null) ?? buildMarker(m);
@@ -701,13 +703,26 @@ export class SceneController {
       if (!spec) return null;
       return { block: spec, ghost: [spec.x, spec.y, spec.z, spec.w, spec.h, spec.d] };
     }
+    if (asset.type === 'shape') {
+      const brush = this.host.getBrush();
+      const y = this.baseHeight(surface);
+      const size = { w: DEFAULT_SIZE, h: brush.h, d: DEFAULT_SIZE };
+      const at = snapToBlocks(this.host.getLevel(), {
+        ...size,
+        y,
+        x: snap(surface.point.x, GRID),
+        z: snap(surface.point.z, GRID),
+      });
+      const block: Omit<Block, 'id'> = { kind: asset.kind, x: clampCoord(at.x), y, z: clampCoord(at.z), ...size, mat: brush.mat, dir: brush.dir };
+      return { block, ghost: [block.x, y, block.z, size.w, size.h, size.d] };
+    }
     if (surface.normal.y <= 0.3) return null;
     const at = {
       x: clampCoord(snap(surface.point.x, MARKER_GRID)),
       y: round3(surface.point.y),
       z: clampCoord(snap(surface.point.z, MARKER_GRID)),
     };
-    return { marker: { kind: asset.kind, team: asset.team, at }, ghost: [at.x, at.y, at.z, 1, 1.6, 1] };
+    return { marker: { kind: asset.kind, team: asset.team, power: asset.power, at }, ghost: [at.x, at.y, at.z, 1, 1.6, 1] };
   }
 
   previewAsset(asset: Asset, clientX: number, clientY: number) {
@@ -727,7 +742,7 @@ export class SceneController {
     this.clearPreview();
     if (!target) return;
     if (target.block) this.host.placeBlock(target.block);
-    else if (target.marker) this.host.placeMarker(target.marker.kind, target.marker.at, target.marker.team);
+    else if (target.marker) this.host.placeMarker(target.marker.kind, target.marker.at, { team: target.marker.team, power: target.marker.power });
   }
 
   /** Small pictures of everything in the browser, drawn with the same art as the editor. */
@@ -777,7 +792,7 @@ export class SceneController {
     const variants: [MarkerKind, Team][] = [
       ['spawn', null], ['spawn', 'blue'], ['spawn', 'red'],
       ['flag', 'blue'], ['flag', 'red'], ['flag', 'center'],
-      ['powerup', null], ['tnt', null], ['goal', 'blue'], ['goal', 'red'],
+      ['tnt', null], ['goal', 'blue'], ['goal', 'red'],
     ];
     for (const [kind, team] of variants) {
       const m: Marker = { id: kind, kind, team, x: 0, y: 0, z: 0 };
@@ -785,6 +800,12 @@ export class SceneController {
         (kind === 'tnt' || kind === 'powerup' ? this.propMarker(kind) : kind === 'spawn' ? this.spawnMarker(m) : null) ??
         buildMarker(m);
       shoot(`marker:${kind}:${team ?? 'any'}`, group);
+      this.disposeObject(group);
+    }
+    for (const type of POWERUP_TYPES) {
+      const group = this.propMarker(type.prop);
+      if (!group) continue;
+      shoot(`power:${type.id}`, group);
       this.disposeObject(group);
     }
 
@@ -881,7 +902,7 @@ export class SceneController {
     }
 
     if (surface.normal.y > 0.3) {
-      const team = this.host.getBrush().team;
+      const { team, power } = this.host.getBrush();
       this.host.placeMarker(
         tool,
         {
@@ -889,7 +910,7 @@ export class SceneController {
           y: round3(surface.point.y),
           z: clampCoord(snap(surface.point.z, MARKER_GRID)),
         },
-        team === 'auto' ? undefined : team,
+        { team: team === 'auto' ? undefined : team, power },
       );
     }
   };

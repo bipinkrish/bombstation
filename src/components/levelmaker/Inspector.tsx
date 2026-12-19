@@ -3,7 +3,8 @@ import { NumberField } from './NumberField';
 import { MATERIALS, TEAM_COLORS } from './palette';
 import { DIRS, turnPatch } from './ops';
 import type { GamePiece } from '../../services/api';
-import type { Block, Brush, Dir, Level, Marker, Selection, Team, Tool } from './types';
+import { POWERUP_TYPES, RANDOM_POWER } from './powerups';
+import type { CustomPowerup, Block, Brush, Dir, Level, Marker, Selection, Team, Tool } from './types';
 
 interface InspectorProps {
   level: Level;
@@ -11,6 +12,7 @@ interface InspectorProps {
   brush: Brush;
   selection: Selection;
   pieces: GamePiece[];
+  powerups: CustomPowerup[];
   onBrush: (brush: Brush) => void;
   onPatchBlock: (id: string, patch: Partial<Block>) => void;
   onPatchMarker: (id: string, patch: Partial<Marker>) => void;
@@ -109,6 +111,7 @@ export function Inspector({
   brush,
   selection,
   pieces,
+  powerups,
   onBrush,
   onPatchBlock,
   onPatchMarker,
@@ -149,6 +152,27 @@ export function Inspector({
           <h3>{title}</h3>
           <Actions onDuplicate={onDuplicate} onDelete={onDelete} />
         </div>
+        {marker.kind === 'powerup' && (
+          <select
+            className="macos-input"
+            value={marker.power ?? RANDOM_POWER}
+            onChange={(e) => onPatchMarker(marker.id, { power: e.target.value })}
+            onKeyDown={(e) => e.stopPropagation()}
+            aria-label="Powerup"
+          >
+            <option value={RANDOM_POWER}>Random</option>
+            {POWERUP_TYPES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+            {powerups.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
         {teams && (
           <div className="lm-teams" role="radiogroup" aria-label="Team">
             {teams.map(({ team, label, color }) => (

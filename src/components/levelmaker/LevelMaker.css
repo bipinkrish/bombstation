@@ -59,10 +59,11 @@
 .lm-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
-.lm-name { width: 220px; flex-shrink: 0; font-size: 15px; }
+.lm-bar .lm-name { flex: 1 1 140px; min-width: 120px; max-width: 220px; font-size: 15px; }
 
 .lm-bar-actions {
   margin-left: auto;
@@ -280,27 +281,114 @@
 
 .lm-turn { align-self: flex-start; }
 
-.lm-dock { display: flex; flex-direction: column; gap: 8px; flex-shrink: 0; min-width: 0; }
-.lm-modes { align-self: flex-start; flex-wrap: wrap; max-width: 100%; }
-.lm-modes .segmented-tab { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+.lm-side {
+  width: 300px;
+  flex-shrink: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lm-side .lm-inspector { width: auto; align-self: stretch; }
+.lm-gametype { display: flex; gap: 8px; align-items: center; }
+.lm-gametype select { flex: 1; min-width: 0; }
 
 .lm-assets {
+  flex: 1;
+  min-height: 0;
   display: flex;
+  flex-direction: column;
   gap: 8px;
-  padding: 8px;
-  overflow-x: auto;
-  flex-shrink: 0;
+  padding: 10px;
   background: var(--bg-input);
   border-radius: var(--radius-lg);
   box-shadow: var(--clay-sunken);
 }
 
-.lm-assets-divider { width: 1px; margin: 4px 2px; background: var(--border-subtle); flex-shrink: 0; }
+.lm-categories { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.lm-category {
+  --clay-color: var(--clay-slate);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--clay-sheen), var(--clay-noise), var(--clay-color);
+  box-shadow: var(--clay-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.lm-category.active { --clay-color: var(--clay-purple); }
+
+.lm-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.lm-tile-wrap { position: relative; display: flex; }
+.lm-tile-wrap .lm-tile { flex: 1; }
+
+.lm-tile-edit {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.lm-tile-new { color: var(--text-muted); }
+
+.lm-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.lm-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+
+.lm-chip {
+  --clay-color: var(--clay-slate);
+  padding: 4px 9px;
+  border: none;
+  border-radius: 999px;
+  background: var(--clay-color);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lm-chip.active { --clay-color: var(--clay-purple); }
+.lm-editor-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .lm-tile {
   --clay-color: var(--clay-slate);
-  width: 84px;
-  flex-shrink: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -319,8 +407,9 @@
 .lm-tile.active { --clay-color: var(--clay-purple); }
 
 .lm-tile-image {
-  width: 64px;
-  height: 64px;
+  width: 100%;
+  aspect-ratio: 1;
+  max-width: 64px;
   display: flex;
   align-items: center;
   justify-content: center;

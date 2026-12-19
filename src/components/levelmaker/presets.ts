@@ -25,10 +25,10 @@ const marker = (kind: MarkerKind, x: number, y: number, z: number, team: Team = 
 
 export function createLevel(preset: PresetId, name = 'My Level'): Level {
   const level = buildPreset(preset, name);
-  return { ...level, mode: inferMode(level.markers) };
+  return { ...level, mode: inferMode(level.markers), powerups: [] };
 }
 
-function buildPreset(preset: PresetId, name: string): Omit<Level, 'mode'> {
+function buildPreset(preset: PresetId, name: string): Omit<Level, 'mode' | 'powerups'> {
   switch (preset) {
     case 'arena':
       return {

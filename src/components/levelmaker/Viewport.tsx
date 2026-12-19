@@ -37,7 +37,7 @@ export function Viewport({ level, tool, brush, selection, frameToken, backdrop, 
       checkpoint: () => latest.current.host.checkpoint(),
       update: (fn) => latest.current.host.update(fn),
       placeBlock: (b) => latest.current.host.placeBlock(b),
-      placeMarker: (k, at, team) => latest.current.host.placeMarker(k, at, team),
+      placeMarker: (k, at, opts) => latest.current.host.placeMarker(k, at, opts),
       erase: (s) => latest.current.host.erase(s),
     });
     controllerRef.current = controller;
