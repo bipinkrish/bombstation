@@ -18,6 +18,7 @@ and its cache folders (the game downloads map art there the first time it runs).
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -33,6 +34,17 @@ MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 HEX = re.compile(r"^[0-9a-f]{8,}$")
 MANIFEST_HEAD = re.compile(rb'\{\s*"e"\s*:')
 WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
+
+
+# Props the editor can draw with the game's own art: name -> (mesh, texture).
+PROPS: dict[str, tuple[str, str]] = {
+    "tnt": ("tnt", "tnt"),
+    "powerup": ("powerup", "powerup_bomb"),
+}
+
+
+CHARACTER_PARTS = ("head", "torso", "pelvis", "upper_arm", "fore_arm", "hand", "upper_leg", "lower_leg", "toes")
+DEFAULT_CHARACTER = "neo_spaz"
 
 
 class GameAssetError(Exception):
@@ -227,10 +239,59 @@ class GameAssets:
             return None
         return self.find_blob(f"textures/{info.texture}")
 
+    def props(self) -> dict[str, Any]:
+        """Meshes and textures for the props that are on disk."""
+        found: dict[str, Any] = {}
+        for name, (mesh, texture) in PROPS.items():
+            blob = self.find_blob(f"meshes/{mesh}")
+            if blob is None:
+                continue
+            try:
+                parsed = parse_bob(blob)
+            except AssetParseError:
+                continue
+            tex = self.find_blob(f"textures/{texture}")
+            found[name] = {
+                "mesh": {k: parsed[k] for k in ("positions", "normals", "uvs", "indices")},
+                "texture": base64.b64encode(tex).decode("ascii") if tex else None,
+            }
+        return found
+
+    def characters(self) -> list[str]:
+        """Characters with every body part on disk (named by their art prefix, e.g. neo_spaz)."""
+        names = []
+        for name in sorted(self.index):
+            if name.startswith("meshes/") and name.endswith("_torso"):
+                prefix = name.removeprefix("meshes/").removesuffix("_torso")
+                if all(f"meshes/{prefix}_{part}" in self.index for part in CHARACTER_PARTS):
+                    names.append(prefix)
+        return names
+
+    def character(self, name: str) -> dict[str, Any]:
+        """Part meshes plus the color and team-tint textures of one character."""
+        if name not in self.characters():
+            raise GameAssetError("That character isn't in the game folder or cache")
+        parts: dict[str, Any] = {}
+        for part in CHARACTER_PARTS:
+            blob = self.find_blob(f"meshes/{name}_{part}")
+            if blob is None:
+                raise GameAssetError(f"{name}_{part} isn't in the game folder or cache")
+            try:
+                parsed = parse_bob(blob)
+            except AssetParseError as exc:
+                raise GameAssetError(f"{name}_{part}: {exc}") from exc
+            parts[part] = {k: parsed[k] for k in ("positions", "normals", "uvs", "indices")}
+        encoded: dict[str, str | None] = {}
+        for key, texture in (("texture", f"textures/{name}_color"), ("mask", f"textures/{name}_color_mask")):
+            blob = self.find_blob(texture)
+            encoded[key] = base64.b64encode(blob).decode("ascii") if blob else None
+        return {"parts": parts, **encoded}
+
     def status(self) -> dict[str, Any]:
         return {
             "found": True,
             "directory": str(self.data_dir.parent),
             "maps": [{"id": m.id, "label": m.label} for m in self.available_maps()],
+            "characters": self.characters(),
             "cache_searched": [str(r.parent) for r in self.blob_roots[1:]],
         }

@@ -1,11 +1,12 @@
 import io
+import lzma
 import tarfile
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
-from studio.game_install import InstallError, extract, find_builds, python_minor
+from studio.game_install import InstallError, extract, extract_deb_libs, find_builds, pick_sdl_deb, python_minor
 
 PAGE = """
 <tr class="controlrow"><td><a href="https://files.ballistica.net/bombsquad/builds/BombSquad_Linux_x86_64_1.8.11.tar.gz">BombSquad_Linux_x86_64_1.8.11.tar.gz</a></td><td>16M</td><td><div class="small">{g}</div></td></tr>
@@ -22,7 +23,46 @@ def make_tar(path: Path, members: dict[str, bytes]) -> None:
             tf.addfile(info, io.BytesIO(data))
 
 
+def make_deb(files: dict[str, bytes], links: dict[str, str]) -> bytes:
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as tf:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        for name, target in links.items():
+            info = tarfile.TarInfo(name)
+            info.type = tarfile.SYMTYPE
+            info.linkname = target
+            tf.addfile(info)
+    payload = lzma.compress(raw.getvalue())
+
+    def member(name: str, body: bytes) -> bytes:
+        header = f"{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(body):<10}`\n".encode()
+        return header + body + (b"\n" if len(body) % 2 else b"")
+
+    return b"!<arch>\n" + member("debian-binary", b"2.0\n") + member("data.tar.xz", payload)
+
+
 class GameInstallTest(unittest.TestCase):
+    def test_pick_sdl_deb_prefers_oldest_stable(self):
+        listing = '<a href="libsdl3-0_3.4.22+ds2-1_amd64.deb">x</a><a href="libsdl3-0_3.2.10+ds-1_amd64.deb">y</a><a href="libsdl3-0_3.5~git2026+ds-1_amd64.deb">z</a>'
+        self.assertEqual(pick_sdl_deb(listing, "amd64"), "libsdl3-0_3.2.10+ds-1_amd64.deb")
+        self.assertIsNone(pick_sdl_deb(listing, "arm64"))
+
+    def test_extract_deb_libs_copies_libs_and_resolves_symlinks(self):
+        deb = make_deb(
+            {"./usr/lib/x/libSDL3.so.0.2.10": b"ELF", "./usr/share/doc/readme": b"no"},
+            {"./usr/lib/x/libSDL3.so.0": "libSDL3.so.0.2.10"},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            extract_deb_libs(deb, Path(tmp))
+            self.assertEqual((Path(tmp) / "libSDL3.so.0.2.10").read_bytes(), b"ELF")
+            self.assertEqual((Path(tmp) / "libSDL3.so.0").read_bytes(), b"ELF")
+            self.assertFalse((Path(tmp) / "readme").exists())
+            with self.assertRaises(InstallError):
+                extract_deb_libs(b"nope", Path(tmp))
+
     def test_find_builds_picks_matching_prefix_and_checksum(self):
         builds = find_builds(PAGE, {"server": "BombSquad_Server_Linux_x86_64_", "game": "BombSquad_Linux_x86_64_"})
         self.assertEqual(builds["server"].sha256, "b" * 64)

@@ -71,6 +71,21 @@ class GameAssetsTest(unittest.TestCase):
             (server / "dist" / "ba_data" / "manifest.json").write_text("{}")
             self.assertEqual(resolve_data_dir(server), server / "dist" / "ba_data")
 
+    def test_character_needs_every_part(self):
+        from studio.game_assets import CHARACTER_PARTS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            game = make_game(Path(tmp))
+            names = [f"neo_spaz_{p}" for p in CHARACTER_PARTS] + ["ali_torso"]
+            put_manifest(game / "ba_data", names)
+            assets = GameAssets(game, cache_roots=[])
+            self.assertEqual(assets.characters(), ["neo_spaz"])
+            data = assets.character("neo_spaz")
+            self.assertEqual(set(data["parts"]), set(CHARACTER_PARTS))
+            self.assertIsNone(data["texture"])
+            with self.assertRaises(GameAssetError):
+                assets.character("ali")
+
     def test_rejects_bad_hashes(self):
         with tempfile.TemporaryDirectory() as tmp:
             assets = GameAssets(make_game(Path(tmp)), cache_roots=[])

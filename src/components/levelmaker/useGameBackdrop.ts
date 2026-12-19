@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type GameStatus } from '../../services/api';
-import type { BackdropData } from './sceneController';
+import type { CharacterData } from './character';
+import type { BackdropData, PropsData } from './sceneController';
 
 const DIR_KEY = 'bombstation.gamedir';
 const MAP_KEY = 'bombstation.backdrop';
+const CHARACTER = 'neo_spaz';
+
+function decodeBase64(text: string): ArrayBuffer {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -16,6 +25,8 @@ export function useGameBackdrop() {
   const [status, setStatus] = useState<GameStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [backdrop, setBackdrop] = useState<BackdropData | null>(null);
+  const [props, setProps] = useState<PropsData | null>(null);
+  const [character, setCharacter] = useState<CharacterData | null>(null);
   const [loading, setLoading] = useState(false);
   const request = useRef(0);
 
@@ -30,7 +41,6 @@ export function useGameBackdrop() {
       const result = await api.getGameStatus(next.trim());
       if (id !== request.current) return;
       setStatus(result);
-      if (result.maps.length === 0) setError('No maps yet. Play the game once so it downloads them');
     } catch (err) {
       if (id !== request.current) return;
       setStatus(null);
@@ -72,6 +82,51 @@ export function useGameBackdrop() {
   }, []);
 
   useEffect(() => {
+    if (!status?.found) {
+      setProps(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getGameProps(dir)
+      .then((raw) => {
+        if (cancelled) return;
+        const next: PropsData = {};
+        for (const [name, prop] of Object.entries(raw)) {
+          next[name] = { mesh: prop.mesh, texture: prop.texture ? decodeBase64(prop.texture) : null };
+        }
+        setProps(Object.keys(next).length > 0 ? next : null);
+      })
+      .catch(() => !cancelled && setProps(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [dir, status]);
+
+  useEffect(() => {
+    const name = status?.characters.includes(CHARACTER) ? CHARACTER : status?.characters[0];
+    if (!status?.found || !name) {
+      setCharacter(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getGameCharacter(dir, name)
+      .then((raw) => {
+        if (cancelled) return;
+        setCharacter({
+          parts: raw.parts,
+          texture: raw.texture ? decodeBase64(raw.texture) : null,
+          mask: raw.mask ? decodeBase64(raw.mask) : null,
+        });
+      })
+      .catch(() => !cancelled && setCharacter(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [dir, status]);
+
+  useEffect(() => {
     if (!mapId || !status?.maps.some((m) => m.id === mapId)) {
       setBackdrop(null);
       return;
@@ -95,5 +150,7 @@ export function useGameBackdrop() {
     };
   }, [dir, mapId, status]);
 
-  return { dir, mapId, status, error, backdrop, loading, chooseDir, chooseMap };
+  const refresh = useCallback(() => check(dir), [check, dir]);
+
+  return { dir, mapId, status, error, backdrop, props, character, loading, chooseDir, chooseMap, refresh };
 }

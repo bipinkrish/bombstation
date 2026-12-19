@@ -98,6 +98,7 @@ export interface GameStatus {
   found: boolean;
   directory: string;
   maps: { id: string; label: string }[];
+  characters: string[];
   cache_searched: string[];
 }
 
@@ -105,6 +106,7 @@ export interface GameInstallStatus {
   server_installed: boolean;
   game_installed: boolean;
   game_available: boolean;
+  art_ready: boolean;
   server_path: string;
   job: {
     running: boolean;
@@ -114,6 +116,12 @@ export interface GameInstallStatus {
     done: boolean;
     notes: string[];
   };
+}
+
+export interface GameCharacter {
+  parts: Record<string, GameMesh>;
+  texture: string | null;
+  mask: string | null;
 }
 
 export interface GameMesh {
@@ -318,6 +326,14 @@ export const api = {
 
   async getGameMesh(dir: string, map: string): Promise<GameMesh> {
     return request(`/api/game/mesh?dir=${encodeURIComponent(dir)}&map=${encodeURIComponent(map)}`);
+  },
+
+  async getGameCharacter(dir: string, name: string): Promise<GameCharacter> {
+    return request(`/api/game/character?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`);
+  },
+
+  async getGameProps(dir: string): Promise<Record<string, { mesh: GameMesh; texture: string | null }>> {
+    return request(`/api/game/props?dir=${encodeURIComponent(dir)}`);
   },
 
   async getGameTexture(dir: string, map: string): Promise<ArrayBuffer | null> {

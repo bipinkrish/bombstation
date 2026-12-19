@@ -49,8 +49,8 @@ export function GamePanel({ game, install }: { game: GameBackdrop; install: Game
         </button>
       </div>
 
-      {install.status && !install.status.game_installed && install.status.game_available && !game.status && (
-        <InstallGame install={install} />
+      {install.status && install.status.game_available && (!install.status.game_installed || !install.status.art_ready) && (
+        <InstallGame install={install} label={install.status.game_installed ? 'Download maps' : 'Install game'} />
       )}
 
       {game.error && <p className="lm-game-error">{game.error}</p>}

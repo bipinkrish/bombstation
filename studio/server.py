@@ -346,6 +346,10 @@ class StudioRequestHandler(http.server.SimpleHTTPRequestHandler):
             assets = GameAssets(Path(directory))
             if path == "/api/game/status":
                 self.send_json(200, assets.status())
+            elif path == "/api/game/character":
+                self.send_json(200, assets.character(query.get("name", ["neo_spaz"])[0]))
+            elif path == "/api/game/props":
+                self.send_json(200, assets.props())
             elif path == "/api/game/mesh":
                 self.send_json(200, assets.map_mesh(query.get("map", [""])[0]))
             elif path == "/api/game/texture":

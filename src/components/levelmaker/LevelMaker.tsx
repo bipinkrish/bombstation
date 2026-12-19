@@ -47,7 +47,8 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
   const gameInstall = useGameInstall(async () => {
     const found = await api.detectGameDir();
     if (found) game.chooseDir(found);
-    showToast('Game installed');
+    await game.refresh();
+    showToast('Game ready');
   });
   const { level, problems } = maker;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -242,6 +243,8 @@ export function LevelMaker({ modsPath, active, showToast }: LevelMakerProps) {
             selection={maker.selection}
             frameToken={maker.frameToken}
             backdrop={game.backdrop}
+            props={game.props}
+            character={game.character}
             host={{
               select: maker.setSelection,
               checkpoint: maker.checkpoint,

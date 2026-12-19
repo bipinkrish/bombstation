@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { DDSLoader } from 'three/examples/jsm/loaders/DDSLoader.js';
-import { KTXLoader } from 'three/examples/jsm/loaders/KTXLoader.js';
+import { CharacterTemplate, type CharacterData } from './character';
+import { ktx2ToTexture } from './ktx2';
 import { blockFaces, isTopFace } from './geometry';
 import { clampCoord, ridersOf, round3, snap } from './ops';
 import { MATERIALS, TEAM_COLORS, THEMES, type ThemeLook } from './palette';
@@ -11,6 +11,8 @@ export interface BackdropData {
   mesh: { positions: number[]; normals: number[]; uvs: number[]; indices: number[] };
   texture: ArrayBuffer | null;
 }
+
+export type PropsData = Record<string, { mesh: BackdropData['mesh']; texture: ArrayBuffer | null }>;
 
 export interface ControllerHost {
   getLevel(): Level;
@@ -71,6 +73,9 @@ export class SceneController {
   private ghost: THREE.LineSegments;
   private highlight = new THREE.Group();
   private backdrop: THREE.Mesh | null = null;
+  private props = new Map<string, THREE.Mesh>();
+  private character: CharacterTemplate | null = null;
+  private lastLevel: Level | null = null;
   private selection: Selection = null;
   private hover: Selection = null;
   private theme: string | null = null;
@@ -133,6 +138,7 @@ export class SceneController {
   // --- Syncing with app state -------------------------------------------------
 
   setLevel(level: Level) {
+    this.lastLevel = level;
     this.applyTheme(THEMES[level.theme], level.theme);
     this.syncBlocks(level);
     this.syncMarkers(level);
@@ -153,9 +159,6 @@ export class SceneController {
       geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.mesh.normals, 3));
       geometry.setAttribute('uv', new THREE.Float32BufferAttribute(data.mesh.uvs, 2));
       geometry.setIndex(data.mesh.indices);
-      geometry.computeBoundingBox();
-      const box = geometry.boundingBox!;
-      geometry.translate(-(box.min.x + box.max.x) / 2, -0.05 - box.max.y, -(box.min.z + box.max.z) / 2);
 
       const texture = data.texture ? this.decodeTexture(data.texture) : null;
       const material = new THREE.MeshStandardMaterial({
@@ -172,27 +175,78 @@ export class SceneController {
     this.requestRender();
   }
 
-  /** DDS/KTX are what the game ships; anything else (or an unsupported GPU) falls back to a flat color. */
+  /** Real prop art (TNT, powerup box) read from the player's game files; markers use it when present. */
+  setProps(data: PropsData | null) {
+    for (const prop of this.props.values()) {
+      prop.geometry.dispose();
+      (prop.material as THREE.Material).dispose();
+    }
+    this.props.clear();
+    for (const [name, prop] of Object.entries(data ?? {})) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(prop.mesh.positions, 3));
+      geometry.setAttribute('normal', new THREE.Float32BufferAttribute(prop.mesh.normals, 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(prop.mesh.uvs, 2));
+      geometry.setIndex(prop.mesh.indices);
+      geometry.computeBoundingBox();
+      const texture = prop.texture ? this.decodeTexture(prop.texture) : null;
+      const material = new THREE.MeshStandardMaterial({ map: texture, color: texture ? 0xffffff : 0xc0432e, roughness: 0.8 });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.userData.shared = true;
+      this.props.set(name, mesh);
+    }
+    for (const entry of this.markers.values()) this.disposeObject(entry.object);
+    this.markers.clear();
+    if (this.lastLevel) this.syncMarkers(this.lastLevel);
+    this.requestRender();
+  }
+
+  /** The game's own character, assembled from its parts and used for spawn markers. */
+  setCharacter(data: CharacterData | null) {
+    this.character?.dispose();
+    this.character = data
+      ? new CharacterTemplate(
+          data,
+          data.texture ? this.decodeTexture(data.texture) : null,
+          data.mask ? this.decodeTexture(data.mask) : null,
+        )
+      : null;
+    for (const [id, entry] of this.markers) {
+      if (entry.sig.startsWith('spawn')) {
+        this.disposeObject(entry.object);
+        this.markers.delete(id);
+      }
+    }
+    if (this.lastLevel) this.syncMarkers(this.lastLevel);
+    this.requestRender();
+  }
+
+  private spawnMarker(m: Marker): THREE.Group | null {
+    if (!this.character) return null;
+    const group = new THREE.Group();
+    const color = teamColor(m.team);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.06, 28), clay(color, 0.35));
+    ring.position.y = 0.03;
+    group.add(ring, this.character.instance(color));
+    return group;
+  }
+
+  private propMarker(name: string): THREE.Group | null {
+    const template = this.props.get(name);
+    if (!template) return null;
+    const mesh = new THREE.Mesh(template.geometry, template.material);
+    mesh.userData.shared = true;
+    mesh.castShadow = true;
+    mesh.position.y = -(template.geometry.boundingBox?.min.y ?? 0);
+    const group = new THREE.Group();
+    group.add(mesh);
+    return group;
+  }
+
+  /** The game ships KTX2; anything else (or a GPU without the format) falls back to a flat color. */
   private decodeTexture(buffer: ArrayBuffer): THREE.CompressedTexture | null {
     try {
-      const head = new Uint8Array(buffer, 0, 4);
-      const isDds = head[0] === 0x44 && head[1] === 0x44 && head[2] === 0x53;
-      const isKtx = head[0] === 0xab && head[1] === 0x4b && head[2] === 0x54;
-      if (!isDds && !isKtx) return null;
-      if (isDds && !this.renderer.extensions.has('WEBGL_compressed_texture_s3tc')) return null;
-      const parsed = isDds ? new DDSLoader().parse(buffer, true) : new KTXLoader().parse(buffer, true);
-      if (!parsed.mipmaps?.length) return null;
-      const texture = new THREE.CompressedTexture(
-        parsed.mipmaps as THREE.CompressedTextureMipmap[],
-        parsed.width,
-        parsed.height,
-        parsed.format as THREE.CompressedPixelFormat,
-      );
-      texture.minFilter = parsed.mipmapCount > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.needsUpdate = true;
-      return texture;
+      return ktx2ToTexture(buffer, (name) => this.renderer.extensions.has(name));
     } catch {
       return null;
     }
@@ -383,7 +437,12 @@ export class SceneController {
       const existing = this.markers.get(m.id);
       if (existing?.sig === sig) continue;
       if (existing) this.disposeObject(existing.object);
-      const group = buildMarker(m);
+      const group =
+        (m.kind === 'tnt' || m.kind === 'powerup'
+          ? this.propMarker(m.kind)
+          : m.kind === 'spawn'
+            ? this.spawnMarker(m)
+            : null) ?? buildMarker(m);
       group.position.set(m.x, m.y, m.z);
       group.userData.markerId = m.id;
       this.scene.add(group);
@@ -400,6 +459,7 @@ export class SceneController {
     this.scene.remove(object);
     object.traverse((o) => {
       const mesh = o as THREE.Mesh;
+      if (mesh.userData.shared) return;
       mesh.geometry?.dispose?.();
       const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
       if (Array.isArray(material)) material.forEach((m) => m.dispose());

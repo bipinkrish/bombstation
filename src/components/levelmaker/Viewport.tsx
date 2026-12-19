@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { SceneController, type BackdropData, type ControllerHost } from './sceneController';
+import type { CharacterData } from './character';
+import { SceneController, type BackdropData, type ControllerHost, type PropsData } from './sceneController';
 import type { Brush, Level, Selection, Tool } from './types';
 
 interface ViewportProps {
@@ -9,15 +10,17 @@ interface ViewportProps {
   selection: Selection;
   frameToken: number;
   backdrop: BackdropData | null;
+  props: PropsData | null;
+  character: CharacterData | null;
   host: Omit<ControllerHost, 'getLevel' | 'getTool' | 'getBrush'>;
 }
 
-export function Viewport({ level, tool, brush, selection, frameToken, backdrop, host }: ViewportProps) {
+export function Viewport({ level, tool, brush, selection, frameToken, backdrop, props, character, host }: ViewportProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<SceneController | null>(null);
 
-  const latest = useRef({ level, tool, brush, host, backdrop });
-  latest.current = { level, tool, brush, host, backdrop };
+  const latest = useRef({ level, tool, brush, host, backdrop, props, character });
+  latest.current = { level, tool, brush, host, backdrop, props, character };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -37,6 +40,8 @@ export function Viewport({ level, tool, brush, selection, frameToken, backdrop, 
     controller.setLevel(latest.current.level);
     controller.setTool(latest.current.tool);
     controller.setBackdrop(latest.current.backdrop);
+    controller.setProps(latest.current.props);
+    controller.setCharacter(latest.current.character);
     controller.frame(latest.current.level);
     return () => {
       controller.dispose();
@@ -48,6 +53,8 @@ export function Viewport({ level, tool, brush, selection, frameToken, backdrop, 
   useEffect(() => controllerRef.current?.setSelection(selection), [selection, level]);
   useEffect(() => controllerRef.current?.setTool(tool), [tool]);
   useEffect(() => controllerRef.current?.setBackdrop(backdrop), [backdrop]);
+  useEffect(() => controllerRef.current?.setProps(props), [props]);
+  useEffect(() => controllerRef.current?.setCharacter(character), [character]);
   useEffect(() => {
     if (frameToken > 0) controllerRef.current?.frame(latest.current.level);
   }, [frameToken]);

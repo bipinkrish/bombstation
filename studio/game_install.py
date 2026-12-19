@@ -7,6 +7,7 @@ machine; nothing is bundled with BombStation. Layout under ``bin/``:
     bin/bombsquad/   dedicated server build (what the Console starts)
     bin/game/        full game build (what Play starts)
     bin/python/      private Python, only on Linux when the system has no matching libpython
+    bin/lib/         libSDL3, only on Linux when the system has none
 """
 
 from __future__ import annotations
@@ -32,9 +33,11 @@ BIN_DIR = WORKSPACE_ROOT / "bin"
 SERVER_DIR = BIN_DIR / "bombsquad"
 GAME_DIR = BIN_DIR / "game"
 PYTHON_DIR = BIN_DIR / "python"
+LIB_DIR = BIN_DIR / "lib"
 
 DOWNLOADS_URL = "https://ballistica.net/downloads"
 PYTHON_RELEASES_URL = "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest"
+SDL_POOL_URL = "http://ftp.debian.org/debian/pool/main/libs/libsdl3/"
 USER_AGENT = "BombStation"
 
 IS_WIN = sys.platform.startswith("win")
@@ -44,6 +47,10 @@ IS_LINUX = sys.platform.startswith("linux")
 Progress = Callable[[float], None]
 
 PYTHON_WEIGHT = 3.0  # download sizes are roughly server 1 : game 2 : python 3
+SDL_WEIGHT = 0.5
+ART_WEIGHT = 3.0
+ART_TIMEOUT = 240.0
+ART_ATTEMPTS = 3
 
 
 class InstallError(Exception):
@@ -140,14 +147,77 @@ def system_has_libpython(minor: str) -> bool:
 
 
 def private_python_env() -> dict[str, str]:
-    """Environment additions that make the engine use the private Python, if one is installed."""
-    if not (PYTHON_DIR / "bin").is_dir():
-        return {}
-    env = {"PATH": f"{PYTHON_DIR / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"}
-    if IS_LINUX:
+    """Environment additions that make the engine use the private Python and libraries, if installed."""
+    env: dict[str, str] = {}
+    lib_dirs = [d for d in (PYTHON_DIR / "lib", LIB_DIR) if d.is_dir()]
+    if (PYTHON_DIR / "bin").is_dir():
+        env["PATH"] = f"{PYTHON_DIR / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
+    if IS_LINUX and lib_dirs:
         old = os.environ.get("LD_LIBRARY_PATH", "")
-        env["LD_LIBRARY_PATH"] = f"{PYTHON_DIR / 'lib'}{os.pathsep}{old}" if old else str(PYTHON_DIR / "lib")
+        paths = [str(d) for d in lib_dirs] + ([old] if old else [])
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(paths)
     return env
+
+
+def system_has_sdl3() -> bool:
+    if not IS_LINUX:
+        return True
+    from ctypes.util import find_library
+
+    if find_library("SDL3"):
+        return True
+    for d in ("/usr/lib", "/usr/lib64", "/usr/local/lib", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu"):
+        try:
+            if any(p.startswith("libSDL3.so.0") for p in os.listdir(d)):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def pick_sdl_deb(listing: str, arch: str) -> str | None:
+    """Oldest stable libsdl3 package in a Debian pool listing (it needs the least recent glibc)."""
+    names = set(re.findall(rf"libsdl3-0_([^\"<>/]+)_{arch}\.deb", listing))
+    stable = sorted((n for n in names if "~" not in n), key=lambda n: [int(x) for x in re.findall(r"\d+", n.split("+")[0])])
+    return f"libsdl3-0_{stable[0]}_{arch}.deb" if stable else None
+
+
+def extract_deb_libs(deb: bytes, dest: Path) -> None:
+    """Copy the shared libraries out of a .deb without needing root or dpkg."""
+    import io
+    import lzma
+
+    if not deb.startswith(b"!<arch>\n"):
+        raise InstallError("Not a valid package")
+    pos = 8
+    data: bytes | None = None
+    while pos + 60 <= len(deb):
+        name = deb[pos : pos + 16].decode("ascii", "replace").strip()
+        size = int(deb[pos + 48 : pos + 58].decode("ascii").strip())
+        if name.startswith("data.tar"):
+            if not name.endswith(".xz"):
+                raise InstallError("Unsupported package compression")
+            data = lzma.decompress(deb[pos + 60 : pos + 60 + size])
+            break
+        pos += 60 + size + (size % 2)
+    if data is None:
+        raise InstallError("Package has no files")
+
+    dest.mkdir(parents=True, exist_ok=True)
+    links: list[tuple[str, str]] = []
+    with tarfile.open(fileobj=io.BytesIO(data)) as tf:
+        for member in tf.getmembers():
+            base = Path(member.name).name
+            if not base.startswith("lib") or ".so" not in base:
+                continue
+            if member.isfile():
+                (dest / base).write_bytes(tf.extractfile(member).read())  # type: ignore[union-attr]
+            elif member.issym():
+                links.append((base, Path(member.linkname).name))
+    # Symlinks (libSDL3.so.0 -> libSDL3.so.0.2.10) become plain copies so no symlink support is needed.
+    for name, target in links:
+        if (dest / target).is_file():
+            (dest / name).write_bytes((dest / target).read_bytes())
 
 
 # --- Download and extract -----------------------------------------------------------
@@ -228,6 +298,16 @@ class JobState:
     notes: list[str] = field(default_factory=list)
 
 
+def art_ready() -> bool:
+    """True once the game has downloaded at least one map's art."""
+    from studio.game_assets import GameAssetError, GameAssets
+
+    try:
+        return bool(GameAssets(GAME_DIR).available_maps())
+    except GameAssetError:
+        return False
+
+
 class Installer:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -249,6 +329,7 @@ class Installer:
             "server_installed": server_executable().is_file(),
             "game_installed": game_installed(),
             "game_available": names["game"] is not None,
+            "art_ready": False if s.running else (game_installed() and art_ready()),
             "server_path": str(server_executable()),
             "job": job,
         }
@@ -291,7 +372,7 @@ class Installer:
             steps.append(Step("game", "Downloading the game", 2.0))
         if names["game"] is None:
             self._update(notes=["On macOS, install the game from ballistica.net, Steam or the App Store"])
-        total = sum(s.weight for s in steps) + PYTHON_WEIGHT
+        total = sum(s.weight for s in steps) + PYTHON_WEIGHT + SDL_WEIGHT + ART_WEIGHT
         base = 0.0
 
         def run_step(label: str, weight: float, work: Callable[[Progress], None]) -> None:
@@ -324,6 +405,8 @@ class Installer:
 
         self._ensure_executable()
         run_step("Setting up Python", PYTHON_WEIGHT, self._ensure_python)
+        run_step("Setting up graphics", SDL_WEIGHT, self._ensure_sdl)
+        run_step("Downloading maps (the game opens briefly)", ART_WEIGHT, self._fetch_art)
 
     def _ensure_executable(self) -> None:
         if IS_WIN:
@@ -331,6 +414,76 @@ class Installer:
         for exe in (server_executable(), game_executable(), SERVER_DIR / "dist" / "bombsquad_headless", GAME_DIR / "bombsquad"):
             if exe and exe.is_file():
                 exe.chmod(exe.stat().st_mode | 0o111)
+
+    def _ensure_sdl(self, progress: Progress) -> None:
+        if not (IS_LINUX and game_installed()) or system_has_sdl3() or any(LIB_DIR.glob("libSDL3.so*")):
+            progress(1.0)
+            return
+        arch = "arm64" if machine() == "arm64" else "amd64"
+        deb = pick_sdl_deb(_get(SDL_POOL_URL).decode("utf-8", errors="replace"), arch)
+        if deb is None:
+            raise InstallError("Install libSDL3 with your package manager")
+        progress(0.3)
+        extract_deb_libs(_get(SDL_POOL_URL + deb, timeout=120), LIB_DIR)
+        progress(1.0)
+
+    def _fetch_art(self, progress: Progress) -> None:
+        """Run the real game until it has downloaded its own assets; it caches them in ~/.bombsquad."""
+        exe = game_executable()
+        if exe is None or not game_installed() or art_ready():
+            progress(1.0)
+            return
+        if IS_LINUX and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            self._update(notes=["Open the game once to download the maps"])
+            progress(1.0)
+            return
+        for attempt in range(ART_ATTEMPTS):
+            progress(attempt / ART_ATTEMPTS)
+            if self._run_game_until_assets(exe, progress, attempt, ART_ATTEMPTS):
+                break
+        progress(1.0)
+        if not art_ready():
+            self._update(notes=["Maps weren't downloaded. Press Play, then try again"])
+
+    def _run_game_until_assets(self, exe: Path, progress: Progress, attempt: int, attempts: int) -> bool:
+        import subprocess
+        import time
+
+        env = {**os.environ, **private_python_env()}
+        process = subprocess.Popen(
+            [str(exe)], cwd=str(GAME_DIR), env=env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+        )
+        ok = threading.Event()
+        failed = threading.Event()
+
+        def watch() -> None:
+            assert process.stdout is not None
+            for line in process.stdout:
+                if "construct-mode' ok" in line:
+                    ok.set()
+                elif "Construct-mode asset bring-up failed" in line or "error while loading shared libraries" in line:
+                    failed.set()
+
+        threading.Thread(target=watch, daemon=True).start()
+        start = time.time()
+        try:
+            while time.time() - start < ART_TIMEOUT and process.poll() is None:
+                if ok.is_set():
+                    time.sleep(4)  # let in-flight writes land
+                    return True
+                if failed.is_set():
+                    return False
+                progress((attempt + min((time.time() - start) / ART_TIMEOUT, 1.0)) / attempts)
+                time.sleep(1)
+            return ok.is_set()
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
 
     def _ensure_python(self, progress: Progress) -> None:
         if not IS_LINUX:
