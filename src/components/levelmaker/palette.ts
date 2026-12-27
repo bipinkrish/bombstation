@@ -19,9 +19,11 @@ export interface FaceTexture {
   rect: [number, number, number, number];
   tile: [number, number];
   tint: [number, number, number];
+  /** Colour used by exported maps, where the game does its own lighting. */
+  gameTint?: number[];
 }
 
-export const FACE_TEXTURES = spec.materials as { name: string; top: FaceTexture; side: FaceTexture }[];
+export const FACE_TEXTURES = spec.materials as unknown as { name: string; top: FaceTexture; side: FaceTexture }[];
 export const ATLAS_NAMES = [...new Set(FACE_TEXTURES.flatMap((m) => [m.top.atlas, m.side.atlas]))];
 
 export const MATERIALS = RAW.map((m) => ({

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CharacterTemplate, type CharacterData } from './character';
 import { ktx2ToTexture } from './ktx2';
-import { blockFaces, isTopFace } from './geometry';
+import { blockFaces, isTopFace, trimBlocks } from './geometry';
 import { clampCoord, ridersOf, round3, snap, snapToBlocks } from './ops';
 import { FACE_TEXTURES, MATERIALS, TEAM_COLORS, THEMES, type FaceTexture, type ThemeLook } from './palette';
 import { powerLook, POWERUP_TYPES } from './powerups';
@@ -96,6 +96,8 @@ export class SceneController {
   private ghost: THREE.LineSegments;
   private highlight = new THREE.Group();
   private backdrop: THREE.Mesh | null = null;
+  private trim = new THREE.Group();
+  private trimSig = '';
   private props = new Map<string, THREE.Mesh>();
   private character: CharacterTemplate | null = null;
   private atlasTextures = new Map<string, THREE.Texture>();
@@ -140,7 +142,7 @@ export class SceneController {
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.bias = -0.0004;
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.highlight);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.highlight, this.trim);
 
     this.ghost = new THREE.LineSegments(
       new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
@@ -260,7 +262,20 @@ export class SceneController {
     this.rebuildBlocks();
   }
 
+  /** The wooden rim the exported map gets; decoration only, so it can't be picked. */
+  private syncTrim(level: Level) {
+    const sig = level.blocks.map((b) => [b.kind, b.x, b.y, b.z, b.w, b.h, b.d].join(',')).join(';');
+    if (sig === this.trimSig) return;
+    this.trimSig = sig;
+    for (const child of [...this.trim.children]) {
+      this.trim.remove(child);
+      this.disposeObject(child);
+    }
+    for (const block of trimBlocks(level.blocks)) this.trim.add(this.buildBlock(block));
+  }
+
   private rebuildBlocks() {
+    this.trimSig = '';
     for (const entry of this.blocks.values()) this.disposeObject(entry.object);
     this.blocks.clear();
     if (this.lastLevel) this.syncBlocks(this.lastLevel);
@@ -537,6 +552,7 @@ export class SceneController {
   }
 
   private syncBlocks(level: Level) {
+    this.syncTrim(level);
     const seen = new Set<string>();
     for (const b of level.blocks) {
       seen.add(b.id);

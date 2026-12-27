@@ -89,3 +89,52 @@ export function blockSurfaceAt(b: Block, x: number, z: number): number | null {
   }
   return b.y + b.h * clamp(t);
 }
+
+const TRIM = { length: 1.6, width: 0.5, depth: 0.35, lip: 0.04, gap: 0.05, overhang: 0.08 };
+
+/** Wooden blocks along the exposed top edges of boxes. Port of trim_blocks() in studio/level_export.py. */
+export function trimBlocks(blocks: Block[]): Block[] {
+  const inside = (b: Block, x: number, z: number) => Math.abs(x - b.x) <= b.w / 2 && Math.abs(z - b.z) <= b.d / 2;
+  const out: Block[] = [];
+  for (const b of blocks) {
+    if (b.kind !== 'box') continue;
+    const top = b.y + b.h;
+    const others = blocks.filter((o) => o !== b);
+    const [x0, x1] = [b.x - b.w / 2, b.x + b.w / 2];
+    const [z0, z1] = [b.z - b.d / 2, b.z + b.d / 2];
+    const edges: [boolean, number, number, number, number][] = [
+      [true, x0, x1, z0, -1],
+      [true, x0, x1, z1, 1],
+      [false, z0 + TRIM.width, z1 - TRIM.width, x0, -1],
+      [false, z0 + TRIM.width, z1 - TRIM.width, x1, 1],
+    ];
+    for (const [alongX, start, end, edge, outward] of edges) {
+      if (end - start < 0.4) continue;
+      const count = Math.max(1, Math.floor((end - start) / TRIM.length + 0.5));
+      const step = (end - start) / count;
+      for (let i = 0; i < count; i++) {
+        const mid = start + step * (i + 0.5);
+        const [px, pz] = alongX ? [mid, edge] : [edge, mid];
+        const [ox, oz] = alongX ? [0, outward * 0.1] : [outward * 0.1, 0];
+        const covered = others.some((o) => inside(o, px - ox, pz - oz) && o.y + o.h > top + 0.01 && o.y < top + 0.5);
+        const joined = others.some((o) => inside(o, px + ox, pz + oz) && o.y + o.h >= top - 0.01 && o.y < top);
+        if (covered || joined) continue;
+        const centre = edge + outward * (TRIM.overhang - TRIM.width / 2);
+        const length = step - TRIM.gap;
+        out.push({
+          id: `${b.id}:trim`,
+          kind: 'box',
+          dir: '+z',
+          mat: 2,
+          x: alongX ? mid : centre,
+          z: alongX ? centre : mid,
+          y: top - TRIM.depth,
+          h: TRIM.depth + TRIM.lip + (i % 2 ? 0.025 : 0),
+          w: alongX ? length : TRIM.width,
+          d: alongX ? TRIM.width : length,
+        });
+      }
+    }
+  }
+  return out;
+}

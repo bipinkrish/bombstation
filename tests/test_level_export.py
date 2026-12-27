@@ -12,6 +12,7 @@ from studio.level_export import (
     export_level,
     tile_triangle,
     piece_triangles,
+    trim_blocks,
     MATERIAL_SPEC,
     ATLASES,
 )
@@ -129,6 +130,26 @@ class SportsTest(unittest.TestCase):
     def test_old_sport_names_still_export(self):
         source = build_level({**LEVEL, "mode": "hockey", "markers": self.MARKERS})["python"]
         self.assertIn("['hockey', 'melee']", source)
+
+
+class TrimTest(unittest.TestCase):
+    BOX = {"kind": "box", "x": 0, "y": 0, "z": 0, "w": 8, "h": 1, "d": 8, "mat": 0}
+
+    def test_blocks_line_every_open_edge(self):
+        trim = trim_blocks([self.BOX])
+        self.assertEqual({round(t["x"], 2) for t in trim if t["w"] == 0.5}, {-3.83, 3.83})
+        self.assertEqual({round(t["z"], 2) for t in trim if t["d"] == 0.5}, {-3.83, 3.83})
+        self.assertTrue(all(t["y"] + t["h"] < 1.1 for t in trim))
+
+    def test_joined_edges_have_none(self):
+        neighbour = {**self.BOX, "x": 8}
+        trim = trim_blocks([self.BOX, neighbour])
+        self.assertFalse([t for t in trim if abs(t["x"] - 4) < 0.6 and t["w"] == 0.5])
+
+    def test_trim_is_decoration_only(self):
+        level = {**LEVEL, "blocks": [self.BOX]}
+        cob = next(v for k, v in build_level(level)["meshes"].items() if k.endswith(".cob"))
+        self.assertEqual(len(parse_cob(cob)["indices"]) // 3, 12)
 
 
 class SpawnCyclingTest(unittest.TestCase):

@@ -66,7 +66,8 @@ PALETTE: list[tuple[Vec3, Vec3]] = [
     ((0.82, 0.42, 0.36), (0.63, 0.31, 0.29)),
 ]
 
-# Which patch of the game's own textures each material uses (shared with the editor).
+# Which patch of the game's own textures each material uses (shared with the editor). `tint` is the editor's
+# brighter boost; `gameTint` is what the exported map uses, since the game's own lighting needs far less.
 # Each face is cut on a grid of `tile` world units; alternate tiles are mirrored so edges match.
 MATERIAL_SPEC: list[dict[str, Any]] = json.loads(
     Path(__file__).with_name("level_materials.json").read_text(encoding="utf-8")
@@ -80,18 +81,21 @@ THEMES: dict[str, dict[str, Vec3]] = {
         "ambient_color": (1.1, 1.1, 1.0),
         "vignette_outer": (0.7, 0.65, 0.75),
         "vignette_inner": (0.95, 0.95, 0.93),
+        "backdrop": (1.0, 1.0, 1.0),
     },
     "sunset": {
         "tint": (1.25, 0.95, 0.8),
         "ambient_color": (1.2, 0.9, 0.8),
         "vignette_outer": (0.75, 0.55, 0.55),
         "vignette_inner": (1.0, 0.9, 0.85),
+        "backdrop": (1.1, 0.8, 0.65),
     },
     "night": {
         "tint": (0.6, 0.66, 0.95),
         "ambient_color": (0.55, 0.62, 0.95),
         "vignette_outer": (0.3, 0.32, 0.5),
         "vignette_inner": (0.7, 0.72, 0.85),
+        "backdrop": (0.35, 0.4, 0.6),
     },
 }
 
@@ -333,6 +337,68 @@ def block_triangles(b: dict[str, Any]) -> list[tuple[Triangle, Vec3]]:
     ]
     faces = [(0, 1, 2, 3), (3, 2, 5, 4), (0, 1, 5, 4), (0, 3, 4), (1, 2, 5)]
     return _solid(verts, faces)
+
+
+TRIM_LENGTH, TRIM_WIDTH, TRIM_DEPTH, TRIM_LIP, TRIM_GAP, TRIM_OVERHANG = 1.6, 0.5, 0.35, 0.04, 0.05, 0.08
+WOOD = 2
+
+
+def trim_blocks(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Wooden toy blocks along the exposed top edges of boxes, like the rims of the game's maps.
+
+    Looks only (no collision). Matches trimBlocks() in src/components/levelmaker/geometry.ts.
+    """
+
+    def inside(b: dict[str, Any], x: float, z: float) -> bool:
+        return abs(x - b["x"]) <= b["w"] / 2 and abs(z - b["z"]) <= b["d"] / 2
+
+    out: list[dict[str, Any]] = []
+    for b in blocks:
+        if b["kind"] != "box":
+            continue
+        top = b["y"] + b["h"]
+        others = [o for o in blocks if o is not b]
+        x0, x1 = b["x"] - b["w"] / 2, b["x"] + b["w"] / 2
+        z0, z1 = b["z"] - b["d"] / 2, b["z"] + b["d"] / 2
+        # (runs along x?, start, end, edge position, outward direction)
+        edges = (
+            (True, x0, x1, z0, -1.0),
+            (True, x0, x1, z1, 1.0),
+            (False, z0 + TRIM_WIDTH, z1 - TRIM_WIDTH, x0, -1.0),
+            (False, z0 + TRIM_WIDTH, z1 - TRIM_WIDTH, x1, 1.0),
+        )
+        for along_x, start, end, edge, out_dir in edges:
+            if end - start < 0.4:
+                continue
+            count = max(1, int((end - start) / TRIM_LENGTH + 0.5))
+            step = (end - start) / count
+            for i in range(count):
+                mid = start + step * (i + 0.5)
+                px, pz = (mid, edge) if along_x else (edge, mid)
+                ox, oz = (0.0, out_dir * 0.1) if along_x else (out_dir * 0.1, 0.0)
+                # Skip edges buried under something, or joined to a neighbour at least as high.
+                covered = any(inside(o, px - ox, pz - oz) and o["y"] + o["h"] > top + 0.01 and o["y"] < top + 0.5 for o in others)
+                joined = any(inside(o, px + ox, pz + oz) and o["y"] + o["h"] >= top - 0.01 and o["y"] < top for o in others)
+                if covered or joined:
+                    continue
+                centre = edge + out_dir * (TRIM_OVERHANG - TRIM_WIDTH / 2)
+                length = step - TRIM_GAP
+                # Alternate heights a little so neighbouring blocks read as separate pieces.
+                lip = TRIM_LIP + (0.025 if i % 2 else 0.0)
+                out.append(
+                    {
+                        "kind": "box",
+                        "dir": "+z",
+                        "mat": WOOD,
+                        "x": mid if along_x else centre,
+                        "z": centre if along_x else mid,
+                        "y": top - TRIM_DEPTH,
+                        "h": TRIM_DEPTH + lip,
+                        "w": length if along_x else TRIM_WIDTH,
+                        "d": TRIM_WIDTH if along_x else length,
+                    }
+                )
+    return out
 
 
 ROTATION = {"-z": 0.0, "+x": math.pi / 2, "+z": math.pi, "-x": 3 * math.pi / 2}
@@ -618,6 +684,16 @@ def _texture(name: str) -> Any:
         return None
 
 
+def _backdrop() -> Any:
+    """The painted scenery behind the game's own maps; None if this game version doesn't have it."""
+    try:
+        from bascenev1lib import _classicmapassets
+
+        return (_classicmapassets.meshes.the_pad_bg.get(), _classicmapassets.textures.menu_bg.get())
+    except Exception:
+        return None
+
+
 def _ice_material() -> Any:
     """Near-zero friction, like the game's hockey stadium."""
     material = bs.Material()
@@ -697,6 +773,7 @@ class LevelMap(bs.Map):
             'collision_mesh': bs.getcollisionmesh(COLLISION),
             'white': bs.gettexture('white'),
             'ice': _ice_material(),
+            'backdrop': _backdrop(),
         }}
 
     def get_start_position(self, team_index: int) -> Any:
@@ -742,6 +819,18 @@ class LevelMap(bs.Map):
             )
             for mesh, tint, texture, flat in data['parts']
         ]
+        if data['backdrop'] is not None:
+            mesh, texture = data['backdrop']
+            self.background = bs.newnode(
+                'terrain',
+                attrs={{
+                    'mesh': mesh,
+                    'color_texture': texture,
+                    'lighting': False,
+                    'background': True,
+                    'color': THEME['backdrop'],
+                }},
+            )
         self._spots: list[Any] = []
         if FIXED_POWERUPS:
             try:
@@ -796,6 +885,11 @@ def build_level(level: dict[str, Any], assets: Any = None) -> dict[str, Any]:
             groups[("m", block["mat"], top)] += pieces
             collision.append(tri)
 
+    for block in trim_blocks(clean["blocks"]):
+        for tri, normal in block_triangles(block):
+            top = _is_top(normal)
+            groups[("m", block["mat"], top)] += tile_triangle(tri, normal, MATERIAL_SPEC[WOOD]["top" if top else "side"])
+
     meshes: dict[str, bytes] = {}
     parts: list[tuple[str, Vec3, str, Vec3]] = []
     for index, (key, pieces) in enumerate(sorted(groups.items())):
@@ -805,7 +899,7 @@ def build_level(level: dict[str, Any], assets: Any = None) -> dict[str, Any]:
             parts.append((mesh_name, (1.0, 1.0, 1.0), key[1], (0.62, 0.6, 0.7)))
         else:
             face = MATERIAL_SPEC[key[1]]["top" if key[2] else "side"]
-            parts.append((mesh_name, tuple(face["tint"]), face["atlas"], PALETTE[key[1]][0 if key[2] else 1]))  # type: ignore[arg-type]
+            parts.append((mesh_name, tuple(face.get("gameTint", face["tint"])), face["atlas"], PALETTE[key[1]][0 if key[2] else 1]))  # type: ignore[arg-type]
     meshes[f"{slug}.cob"] = write_cob(collision)
 
     interest, play = _bounds(clean["blocks"])
